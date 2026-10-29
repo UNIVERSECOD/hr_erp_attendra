@@ -8,7 +8,7 @@ import java.util.Map;
 
 @Data
 public class TabelMonthlyDTO {
-    public enum CalculationMode { STANDARD, MCG }
+    public enum CalculationMode { STANDARD, MCG, ARKOZ }
 
     private CalculationMode calculationMode = CalculationMode.STANDARD;
     private int year;
@@ -22,6 +22,8 @@ public class TabelMonthlyDTO {
     public static class RowDTO {
         private Long employeePk;
         private String fin;
+        private String employeeId;
+        private String department;
         private String fullName;
         private String position;
         private EmploymentStatus employmentStatus;

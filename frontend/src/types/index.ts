@@ -468,7 +468,7 @@ export interface AttendanceOverviewRow extends Omit<AttendanceReportRow, 'status
 }
 
 export interface TabelFilters {
-  mode?: 'STANDARD' | 'MCG'
+  mode?: 'STANDARD' | 'MCG' | 'ARKOZ'
   year: number
   month: number
   branchId?: number
@@ -478,6 +478,8 @@ export interface TabelFilters {
 }
 
 export interface TabelRow {
+  employeeId?: string
+  department?: string
   employeePk: number
   fin?: string
   fullName: string
@@ -507,7 +509,7 @@ export interface McgTabelDay {
 
 export interface TabelMonthlyData {
   leaveLegend?: Record<string, string>
-  calculationMode: 'STANDARD' | 'MCG'
+  calculationMode: 'STANDARD' | 'MCG' | 'ARKOZ'
   year: number
   month: number
   daysInMonth: number

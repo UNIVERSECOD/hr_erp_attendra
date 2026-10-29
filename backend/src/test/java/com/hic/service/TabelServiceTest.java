@@ -62,8 +62,59 @@ class TabelServiceTest {
     @Mock
     private com.hic.repository.LeaveTypeRepository leaveTypeRepository;
 
+    @Mock
+    private com.hic.repository.DepartmentRepository departmentRepository;
+
     @InjectMocks
     private TabelService tabelService;
+
+    @Test
+    void arkozUsesHrIdentityDepartmentDecimalHoursAndTemplateCodes() throws Exception {
+        TenantContext.setTenantId(7L);
+        var employee = new Employee(); employee.setId(11L); employee.setTenantId(7L);
+        employee.setEmployeeId("ARK-001"); employee.setDeviceEmployeeNo("900"); employee.setFinNumber("FIN0001");
+        employee.setFirstName("Test"); employee.setLastName("Synthetic"); employee.setFatherName("Example"); employee.setDepartmentId(4L);
+        var department = new com.hic.model.Department(); department.setId(4L); department.setDepartmentName("Test bölməsi");
+        when(departmentRepository.findByTenantId(7L)).thenReturn(List.of(department));
+        when(employeeRepository.findByTenantId(7L, Pageable.unpaged())).thenReturn(new PageImpl<>(List.of(employee)));
+        var permission = new EmployeePermission(); permission.setEmployeeId(11L); permission.setStatus(EmployeePermission.Status.APPROVED);
+        permission.setDeductFromWorkHours(false);
+        permission.setStartDate(LocalDate.of(2026, 4, 4)); permission.setEndDate(LocalDate.of(2026, 4, 4));
+        when(employeePermissionRepository.findByDateRange(7L, LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))).thenReturn(List.of(permission));
+        var holiday = new HolidayPermission(); holiday.setStartDate(LocalDate.of(2026, 4, 5)); holiday.setEndDate(LocalDate.of(2026, 4, 5));
+        when(holidayPermissionRepository.findOverlapping(7L, LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))).thenReturn(List.of(holiday));
+        var sickType = new com.hic.model.LeaveType(); sickType.setId(2L); sickType.setLeaveCode("SICK"); sickType.setLeaveName("Xəstəlik");
+        when(leaveTypeRepository.findByTenantId(7L)).thenReturn(List.of(sickType));
+        var sick = new LeaveRequest(); sick.setEmployeeId(11L); sick.setLeaveTypeId(2L);
+        sick.setStartDate(LocalDate.of(2026, 4, 3)); sick.setEndDate(LocalDate.of(2026, 4, 3));
+        when(leaveRequestRepository.findApprovedByTenantAndEmployeeIdsAndDateRange(
+                7L, List.of(11L), LocalDate.of(2026, 4, 1), LocalDate.of(2026, 4, 30))).thenReturn(List.of(sick));
+        when(mcgProjectionService.forMonth(any(), any(), any(), any())).thenReturn((e, date, summary) -> {
+            int minutes = date.getDayOfMonth() == 1 ? 510 : 0;
+            return new TabelMonthlyDTO.McgDayDTO(false, minutes, minutes, 0, 0, 0, "DAY_OFF", true, 0, true);
+        });
+        var data = tabelService.getMonthlyTabel(2026, 4, null, null, null, null, TabelMonthlyDTO.CalculationMode.ARKOZ);
+        var row = data.getRows().get(0);
+        assertEquals("ARK-001", row.getEmployeeId()); assertEquals("Test bölməsi", row.getDepartment());
+        assertEquals(8.5, row.getDaily().get(1)); assertEquals("i", row.getDaily().get(2)); assertEquals("x", row.getDaily().get(3));
+        assertEquals("ic", row.getDaily().get(4)); assertEquals("b", row.getDaily().get(5));
+        assertEquals(1, row.getWorkingDays()); assertEquals(8.5, row.getTotalHours());
+        byte[] bytes = tabelService.exportMonthlyTabel(2026, 4, null, null, null, null, TabelMonthlyDTO.CalculationMode.ARKOZ);
+        try (var book = WorkbookFactory.create(new ByteArrayInputStream(bytes))) {
+            var sheet = book.getSheetAt(0);
+            assertEquals("00", sheet.getSheetName()); assertEquals("İşçi nömrəsi", sheet.getRow(0).getCell(1).getStringCellValue());
+            assertEquals("Struktur bölməsi", sheet.getRow(0).getCell(3).getStringCellValue());
+            assertEquals("Cəmi gün", sheet.getRow(0).getCell(35).getStringCellValue());
+            assertEquals("Cəmi saat", sheet.getRow(0).getCell(36).getStringCellValue());
+            assertEquals("ARK-001", sheet.getRow(2).getCell(1).getStringCellValue());
+            assertEquals(8.5, sheet.getRow(2).getCell(5).getNumericCellValue());
+            assertEquals(1, sheet.getRow(2).getCell(35).getNumericCellValue());
+            assertEquals(8.5, sheet.getRow(2).getCell(36).getNumericCellValue());
+            assertEquals(8, sheet.getNumMergedRegions());
+        }
+        java.nio.file.Files.createDirectories(java.nio.file.Path.of("target"));
+        java.nio.file.Files.write(java.nio.file.Path.of("target/arkoz-synthetic-preview.xlsx"), bytes);
+    }
 
     @AfterEach
     void clearContext() {

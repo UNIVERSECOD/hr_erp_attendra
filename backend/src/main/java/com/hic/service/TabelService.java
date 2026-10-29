@@ -53,6 +53,7 @@ public class TabelService {
     private final EmployeeRepository employeeRepository;
     private final EmployeeAreaRepository employeeAreaRepository;
     private final PositionRepository positionRepository;
+    private final com.hic.repository.DepartmentRepository departmentRepository;
     private final DailyAttendanceSummaryRepository dailyAttendanceSummaryRepository;
     private final LeaveRequestRepository leaveRequestRepository;
     private final EmployeePermissionRepository employeePermissionRepository;
@@ -101,12 +102,15 @@ public class TabelService {
                 .filter(employee -> matchesSearch(employee, search))
                 .toList();
 
+        boolean arkoz = mode == CalculationMode.ARKOZ;
+        Map<Long, String> departmentNames = new HashMap<>();
+        if (arkoz) departmentRepository.findByTenantId(tenantId).forEach(d -> departmentNames.put(d.getId(), d.getDepartmentName()));
         Map<Long, String> positionNames = new HashMap<>();
         for (Position position : positionRepository.findByTenantId(tenantId)) {
             positionNames.put(position.getId(), position.getPositionName());
         }
 
-        Map<Long, Set<LocalDate>> leaveByEmployee = buildLeaveDaysByEmployee(tenantId, employees, start, end);
+        Map<Long, Set<LocalDate>> leaveByEmployee = buildLeaveDaysByEmployee(tenantId, employees, start, end, arkoz);
         Map<Long, Map<LocalDate, String>> vacationByEmployee = new HashMap<>();
         Map<Long, com.hic.model.LeaveType> leaveTypes = new HashMap<>();
         leaveTypeRepository.findByTenantId(tenantId).forEach(t -> leaveTypes.put(t.getId(), t));
@@ -115,7 +119,8 @@ public class TabelService {
             for (LeaveRequest leave : leaveRequestRepository.findApprovedByTenantAndEmployeeIdsAndDateRange(
                     tenantId, employees.stream().map(Employee::getId).toList(), start, end)) {
                 var type = leaveTypes.get(leave.getLeaveTypeId());
-                String code = type == null || type.getShortName() == null ? "M" : type.getShortName();
+                String code = arkoz ? ArkozTabelExporter.leaveCode(type)
+                        : type == null || type.getShortName() == null ? "M" : type.getShortName();
                 leaveLegendNames.computeIfAbsent(code, ignored -> new java.util.LinkedHashSet<>())
                         .add(type == null ? "Məzuniyyət" : type.displayName());
                 LocalDate from = leave.getStartDate().isBefore(start) ? start : leave.getStartDate();
@@ -125,7 +130,7 @@ public class TabelService {
             }
         }
         Map<Long, Set<LocalDate>> holidayByEmployee = buildHolidayDaysByEmployee(tenantId, employees, start, end);
-        boolean mcg = mode == CalculationMode.MCG;
+        boolean mcg = mode == CalculationMode.MCG || arkoz;
         var projector = mcg ? mcgProjectionService.forMonth(tenantId, employees, start, end) : null;
 
         List<TabelMonthlyDTO.RowDTO> rows = new ArrayList<>();
@@ -157,7 +162,7 @@ public class TabelService {
                 if (vacationByEmployee.getOrDefault(employee.getId(), Map.of()).containsKey(date)) {
                     value = vacationByEmployee.get(employee.getId()).get(date);
                 } else if (holidayDates.contains(date) || leaveDates.contains(date)) {
-                    value = mcg ? "Q/İ" : QI_CODE;
+                    value = arkoz ? (holidayDates.contains(date) ? "b" : "ic") : mcg ? "Q/İ" : QI_CODE;
                 } else {
                     DailyAttendanceSummary summary = summariesByDate.get(date);
                     double hours = summary != null && summary.getHoursWorked() != null ? summary.getHoursWorked() : 0.0;
@@ -182,7 +187,10 @@ public class TabelService {
                     } else {
                         value = 0;
                     }
-                    if (mcgDay != null && mcgDay.scheduledDayOff()) value = "Q/İ";
+                    if (mcgDay != null && mcgDay.scheduledDayOff()) {
+                        if (!arkoz) value = "Q/İ";
+                        else if (hours <= 0) value = "i";
+                    }
                 }
 
                 daily.put(day, value);
@@ -191,6 +199,8 @@ public class TabelService {
             TabelMonthlyDTO.RowDTO row = new TabelMonthlyDTO.RowDTO();
             row.setEmployeePk(employee.getId());
             row.setFin(employee.getFinNumber());
+            row.setEmployeeId(employee.getEmployeeId());
+            row.setDepartment(departmentNames.getOrDefault(employee.getDepartmentId(), "-"));
             row.setFullName(buildFullName(employee));
             row.setPosition(positionNames.getOrDefault(employee.getPositionId(), "-"));
             row.setEmploymentStatus(employee.getEmploymentStatus());
@@ -207,7 +217,7 @@ public class TabelService {
         }
 
         TabelMonthlyDTO dto = new TabelMonthlyDTO();
-        dto.setCalculationMode(mcg ? CalculationMode.MCG : CalculationMode.STANDARD);
+        dto.setCalculationMode(arkoz ? CalculationMode.ARKOZ : mcg ? CalculationMode.MCG : CalculationMode.STANDARD);
         dto.setYear(year);
         dto.setMonth(month);
         dto.setDaysInMonth(yearMonth.lengthOfMonth());
@@ -215,7 +225,7 @@ public class TabelService {
         dto.setRows(rows);
         Map<String, String> leaveLegend = new java.util.TreeMap<>();
         leaveLegendNames.forEach((code, names) -> leaveLegend.put(code, String.join(", ", names)));
-        dto.setLeaveLegend(leaveLegend);
+        dto.setLeaveLegend(arkoz ? ArkozTabelExporter.LEGEND : leaveLegend);
         return dto;
     }
 
@@ -231,6 +241,7 @@ public class TabelService {
     public byte[] exportMonthlyTabel(int year, int month, Long branchId, Long departmentId,
                                      Long positionId, String search, CalculationMode mode) {
         TabelMonthlyDTO tabel = getMonthlyTabel(year, month, branchId, departmentId, positionId, search, mode);
+        if (mode == CalculationMode.ARKOZ) return ArkozTabelExporter.export(tabel);
         boolean mcg = tabel.getCalculationMode() == CalculationMode.MCG;
 
         try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
@@ -373,7 +384,8 @@ public class TabelService {
     private Map<Long, Set<LocalDate>> buildLeaveDaysByEmployee(Long tenantId,
                                                                 List<Employee> employees,
                                                                 LocalDate start,
-                                                                LocalDate end) {
+                                                                LocalDate end,
+                                                                boolean arkoz) {
         Map<Long, Set<LocalDate>> result = new HashMap<>();
         if (employees.isEmpty()) {
             return result;
@@ -391,7 +403,7 @@ public class TabelService {
             if (!"ACTIVE".equals(status) && !"APPROVED".equals(status)) {
                 continue;
             }
-            if (!permission.isFullDay() || !Boolean.TRUE.equals(permission.getDeductFromWorkHours())) {
+            if (!permission.isFullDay() || (!arkoz && !Boolean.TRUE.equals(permission.getDeductFromWorkHours()))) {
                 continue;
             }
             addDateRange(result, permission.getEmployeeId(), permission.getStartDate(), permission.getEndDate(), start, end);

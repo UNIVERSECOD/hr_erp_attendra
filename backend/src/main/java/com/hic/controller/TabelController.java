@@ -49,7 +49,7 @@ public class TabelController {
         byte[] file = tabelService.exportMonthlyTabel(year, month, branchId, departmentId, positionId, search, mode);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename="
-                        + (mode == TabelMonthlyDTO.CalculationMode.MCG ? "attendra-mcg-tabel.xlsx" : "tabel.xlsx"))
+                        + (mode == TabelMonthlyDTO.CalculationMode.ARKOZ ? "attendra-arkoz-tabel.xlsx" : mode == TabelMonthlyDTO.CalculationMode.MCG ? "attendra-mcg-tabel.xlsx" : "tabel.xlsx"))
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(file);
     }
