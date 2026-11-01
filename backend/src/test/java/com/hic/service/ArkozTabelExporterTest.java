@@ -14,6 +14,7 @@ class ArkozTabelExporterTest {
             var data = new TabelMonthlyDTO(); data.setDaysInMonth(days); data.setYear(2026); data.setMonth(1); data.setRows(List.of());
             try (var book = WorkbookFactory.create(new ByteArrayInputStream(ArkozTabelExporter.export(data)))) {
                 var sheet = book.getSheetAt(0);
+                assertEquals("Tabel — 2026 / 1", sheet.getHeader().getCenter());
                 assertEquals(days, sheet.getRow(1).getCell(days + 4).getNumericCellValue());
                 assertEquals("Cəmi gün", sheet.getRow(0).getCell(days + 5).getStringCellValue());
                 assertEquals("Cəmi saat", sheet.getRow(0).getCell(days + 6).getStringCellValue());

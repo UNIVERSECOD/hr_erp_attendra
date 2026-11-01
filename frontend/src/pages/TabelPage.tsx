@@ -97,7 +97,7 @@ export default function TabelPage() {
         if (!active) return
         if (res.data.data.calculationMode !== 'ARKOZ') {
           setData(null)
-          toast.error('ARKOZ hesablaması aktiv deyil', 'Backend və frontend eyni ARKOZ versiyası ilə yenilənməlidir.')
+          toast.error('Tabel hesablaması aktiv deyil', 'Backend və frontend eyni versiya ilə yenilənməlidir.')
           return
         }
         setData(res.data.data)
@@ -126,10 +126,10 @@ export default function TabelPage() {
       const href = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = href
-      anchor.download = `attendra-arkoz-tabel-${year}-${String(month).padStart(2, '0')}.xlsx`
+      anchor.download = `attendra-tabel-${year}-${String(month).padStart(2, '0')}.xlsx`
       anchor.click()
       URL.revokeObjectURL(href)
-      toast.success('ARKOZ Tabel Excel faylı hazırlandı')
+      toast.success('Tabel Excel faylı hazırlandı')
     } catch {
       toast.error('Excel faylı hazırlanmadı', 'Bir qədər sonra təkrar yoxlayın.')
     } finally {
@@ -204,7 +204,7 @@ export default function TabelPage() {
           <section className="flex-1 min-w-0 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h1 className="text-2xl font-bold text-slate-900">Arkoz Tabel</h1>
+                <h1 className="text-2xl font-bold text-slate-900">Tabel</h1>
                 <p className="mt-1 text-sm text-slate-500">İş vaxtı saatla göstərilir (məsələn, 8 və ya 8,5). Kodların açıqlaması cədvəlin altındadır.</p>
               </div>
               <button onClick={handleExport} disabled={!data || exporting || loading || search !== debouncedSearch} className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50">

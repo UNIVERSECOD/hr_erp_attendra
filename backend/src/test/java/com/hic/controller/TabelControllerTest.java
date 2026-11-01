@@ -17,7 +17,7 @@ class TabelControllerTest {
         when(service.exportMonthlyTabel(2026, 4, 2L, 3L, 4L, "ARK", TabelMonthlyDTO.CalculationMode.ARKOZ)).thenReturn(new byte[] {3, 4});
         mvc.perform(get("/api/tabel/export?year=2026&month=4&branchId=2&departmentId=3&positionId=4&search=ARK&mode=ARKOZ"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Content-Disposition", "attachment; filename=attendra-arkoz-tabel.xlsx"))
+                .andExpect(header().string("Content-Disposition", "attachment; filename=attendra-tabel.xlsx"))
                 .andExpect(content().bytes(new byte[] {3, 4}));
     }
 

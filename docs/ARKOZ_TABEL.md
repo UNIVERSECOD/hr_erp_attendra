@@ -9,6 +9,10 @@ This is a source copy, not a copy/backup of customer databases, photos or creden
 The Arkoz page requests `mode=ARKOZ` for both the table and Excel download.
 STANDARD and MCG API/export behavior remains available unchanged.
 Login/navigation and the browser title show `Attendra`; the customer variant remains Arkoz.
+All user-facing report titles, notifications, Excel filenames and print headers
+now use neutral `Tabel` / `Attendra` wording. The internal calculation-mode API
+and isolated Docker identities remain compatible. Synthetic demo email/type codes
+were also renamed without changing their IDs or associated attendance/leave data.
 
 Excel follows the user-provided draft: sheet `00`, two header rows, merged
 identity/total headers, S/S, İşçi nömrəsi, Soyadı, Adı, Atasının adı,

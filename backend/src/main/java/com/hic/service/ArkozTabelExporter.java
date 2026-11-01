@@ -96,9 +96,9 @@ final class ArkozTabelExporter {
             sheet.getPrintSetup().setFitWidth((short) 1); sheet.getPrintSetup().setFitHeight((short) 0);
             sheet.setRepeatingRows(new CellRangeAddress(0, 1, -1, -1));
             book.setPrintArea(0, 0, last, 0, rowIndex - 1);
-            sheet.getHeader().setCenter("Arkoz — " + data.getYear() + " / " + data.getMonth());
+            sheet.getHeader().setCenter("Tabel — " + data.getYear() + " / " + data.getMonth());
             sheet.getFooter().setRight("&P / &N");
             book.write(out); return out.toByteArray();
-        } catch (Exception ex) { throw new IllegalStateException("Arkoz tabel Excel faylı hazırlanmadı", ex); }
+        } catch (Exception ex) { throw new IllegalStateException("Tabel Excel faylı hazırlanmadı", ex); }
     }
 }
