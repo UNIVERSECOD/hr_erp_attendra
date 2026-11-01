@@ -8,7 +8,7 @@ This is a source copy, not a copy/backup of customer databases, photos or creden
 
 The Arkoz page requests `mode=ARKOZ` for both the table and Excel download.
 STANDARD and MCG API/export behavior remains available unchanged.
-The Arkoz brand appears on login/navigation and in the browser title.
+Login/navigation and the browser title show `Attendra`; the customer variant remains Arkoz.
 
 Excel follows the user-provided draft: sheet `00`, two header rows, merged
 identity/total headers, S/S, İşçi nömrəsi, Soyadı, Adı, Atasının adı,
