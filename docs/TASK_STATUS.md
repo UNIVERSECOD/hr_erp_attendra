@@ -1,5 +1,13 @@
 # Attendra task ledger / AI handoff
 
+## 2026-11-09 — Remote-access security implementation
+
+- User requested the security changes with existing separate HR account creation and the existing single device-add button, without an approval stage. The current app is local; no real remote server/domain/VPN was supplied.
+- Added cookie/CSRF browser sessions, default 30-minute expiry, server-confirmed logout/revocation, audit events and V048 legacy-session invalidation. Added independent backend/ISAPI target rules and automatic device-info verification before saving credentials. Device administration requires HEAD_OFFICE_HR; port handling, reload restoration, failed-logout feedback, inline validation and retry after a partial device registration were corrected.
+- V047/ISAPI V5 preserve passwords while moving both stored copies to authenticated encryption using `runtime/device-credential-key`; V6 supports full IPv6 endpoints. Keys are separate from DB/config backups; new manifest fingerprints reject wrong-key restores before database mutation. Preserve the original key outside the ordinary backup. Existing customer data, credentials, photos and schedule/device/employee relationships were not edited.
+- Verified 629 backend tests/package, 42 ISAPI Maven tests/package and Gradle tests, 64 frontend tests plus clean npm ci/lint/build, npm audit zero, 36 backup-operation + 70 backup assertions. Isolated PostgreSQL migration/encryption and real dump/restore passed; both restored applications started. 24 HTTP checks passed on each fixture plus 19 HR/role/password/session checks. Browser navigation, refresh, logout and blocked-address inline feedback passed; native Caddy CSP and native/TLS config validation passed.
+- Delivery is source/build verification, not a production deployment. Docker CLI/daemon, real VPN/MFA/certificates, hardware tests and a rebuilt Windows installer remain unavailable/unperformed. Do not reuse old exported image/Setup artifacts as if they contain these fixes. See [REMOTE_SECURITY.md](REMOTE_SECURITY.md). Unrelated pre-existing `deploy/`, `runtime/`, Ubuntu delivery notes and export script were excluded.
+
 ## 2026-10-26 — Approved configurable-leave merge to main
 
 - User approved merging `codex/leave-types` to `main`, pushing and starting Docker. Preserved main's calendar-month/year report controls and single-date hourly permission rule; retained the newer leave/type tables, bulk Excel transfer, balances, dashboard warning, Tabel markers and sorting.

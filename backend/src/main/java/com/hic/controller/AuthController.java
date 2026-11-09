@@ -10,6 +10,8 @@ import com.hic.dto.ApiResponse;
 import com.hic.model.User;
 import com.hic.service.AuthService;
 import jakarta.validation.Valid;
+import jakarta.servlet.http.HttpServletRequest;
+import com.hic.config.SessionCookies;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -64,16 +66,23 @@ public class AuthController {
     }
 
     @GetMapping("/verify")
-    public ResponseEntity<ApiResponse<Boolean>> verify(@RequestHeader("Authorization") String authHeader) {
-        String token = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : authHeader;
+    public ResponseEntity<ApiResponse<Boolean>> verify(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                                       HttpServletRequest request) {
+        String token = requestToken(authHeader, request);
         boolean valid = authService.verifyToken(token);
         return ResponseEntity.ok(ApiResponse.success(valid));
     }
 
     @GetMapping("/me")
-    public ResponseEntity<?> me(@RequestHeader("Authorization") String authHeader) {
-        String token = authHeader.startsWith("Bearer ") ? authHeader.substring(7) : authHeader;
+    public ResponseEntity<?> me(@RequestHeader(value = "Authorization", required = false) String authHeader,
+                                HttpServletRequest request) {
+        String token = requestToken(authHeader, request);
         return ResponseEntity.ok(ApiResponse.success(authService.getUserFromToken(token)));
+    }
+
+    private String requestToken(String header, HttpServletRequest request) {
+        String cookie = SessionCookies.token(request);
+        return cookie != null ? cookie : header == null ? null : header.startsWith("Bearer ") ? header.substring(7) : header;
     }
 
     /**

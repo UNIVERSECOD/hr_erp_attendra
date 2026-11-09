@@ -13,6 +13,9 @@ import static org.assertj.core.api.Assertions.*;
 
 @ExtendWith(MockitoExtension.class)
 class DeviceAreaServiceTest {
+    @Mock
+    private com.hic.service.DeviceTargetPolicy targetPolicy;
+
     @Mock DeviceConfigRepository devices;
     @Mock BranchRepository branches;
     @Mock EmployeeAreaAssignmentService assignments;

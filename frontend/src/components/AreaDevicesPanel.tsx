@@ -97,16 +97,16 @@ export default function AreaDevicesPanel({ area, branches, onClose }: { area: Br
                   <p className="text-xs text-gray-400 mt-1">Son sinxronizasiya: {d.lastSyncTime ? formatAttendanceDateTime(d.lastSyncTime) : 'Hələ olmayıb'}</p>
                 </div>
                 <label className="text-xs font-medium text-gray-500 w-full sm:w-40">Keçid rolu
-                  <select aria-label={`${d.deviceName} keçid rolu`} className={`${inputClass} mt-1 text-gray-700`} disabled={saving} value={d.doorRole || ''} onChange={e => { void role(d, e.target.value) }}>
+                  <select aria-label={`${d.deviceName} keçid rolu`} className={`${inputClass} mt-1 text-gray-700`} disabled={saving || !canReconcile} value={d.doorRole || ''} onChange={e => { void role(d, e.target.value) }}>
                     <option value="">Təyin edilməyib</option><option value="ENTRY">Giriş</option><option value="EXIT">Çıxış</option><option value="BOTH">Giriş və çıxış</option>
                   </select>
                   {!d.doorRole && <span className="block mt-1 text-amber-700">Keçid rolu seçin.</span>}
                   {d.doorRole === 'BOTH' && <span className="block mt-1 text-amber-700">İlk və son keçid ərazi üzrə birləşdirilir. Sərbəst qrafik dəstəklənmir.</span>}
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  <button disabled={saving} onClick={() => setMove({ device: d, areaId: '' })} className={secondaryClass}>Ərazini dəyiş</button>
+                  <button disabled={saving} hidden={!canReconcile} onClick={() => setMove({ device: d, areaId: '' })} className={secondaryClass}>Ərazini dəyiş</button>
                   {canReconcile && <button disabled={saving} onClick={() => setReconciliationDevice(d)} className="px-3 py-2 text-xs font-medium text-purple-700 bg-purple-50 rounded-lg hover:bg-purple-100">Əməkdaşları uyğunlaşdır</button>}
-                  <Link className="px-3 py-2 text-xs font-medium text-purple-700 bg-purple-50 rounded-lg hover:bg-purple-100 transition-colors" to={`/devices?device=${d.id}`}>Cihazı idarə et</Link>
+                  <Link hidden={!canReconcile} className="px-3 py-2 text-xs font-medium text-purple-700 bg-purple-50 rounded-lg hover:bg-purple-100 transition-colors" to={`/devices?device=${d.id}`}>Cihazı idarə et</Link>
                 </div>
               </div>
             ))}
@@ -130,7 +130,7 @@ export default function AreaDevicesPanel({ area, branches, onClose }: { area: Br
             </div>
           )}
         </div>
-        <footer className="shrink-0 px-5 sm:px-6 py-4 border-t border-gray-100 space-y-3">
+        <footer hidden={!canReconcile} className="shrink-0 px-5 sm:px-6 py-4 border-t border-gray-100 space-y-3">
           <div className="flex flex-wrap gap-3 items-end">
             <label className="text-xs font-medium text-gray-500 flex-1 min-w-[10rem]">Təyin edilməmiş cihaz
               <select className={`${inputClass} mt-1 text-gray-700`} value={selected} onChange={e => setSelected(e.target.value)} disabled={saving}>

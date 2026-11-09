@@ -44,6 +44,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 )
 @org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc(addFilters = false)
 class DeviceControllerTest {
+    @MockBean
+    private com.hic.service.DeviceTargetPolicy targetPolicy;
+
 
     @org.junit.jupiter.api.BeforeEach
     void tenantContext() { com.hic.util.TenantContext.setTenantId(1L); }

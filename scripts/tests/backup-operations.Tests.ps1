@@ -20,6 +20,8 @@ try {
     New-Item -ItemType Directory -Path $project | Out-Null
     Put (Join-Path $project '.env') "POSTGRES_PASSWORD=host-test-only`nJWT_SECRET=original-test-only`nENCRYPTION_SECRET_KEY=original-test-key`nISAPI_API_KEY=original-api-key`nCORS_ALLOWED_ORIGINS=http://localhost:3001"
     Initialize-BackupHost $project
+    $keyFile = Join-Path $project 'runtime\device-credential-key'
+    Put $keyFile 'fixture-key-kept-separately'
     $script:FakeFace = 'original-photo'
     $script:Calls = [Collections.Generic.List[string]]::new()
     function Export-BackupDatabase($Database, $Destination) { Put $Destination "PGDMP-fixture-$Database" }
@@ -30,6 +32,12 @@ try {
     $preview = Expand-VerifiedBackup $archive (Join-Path $fixtureRoot 'expanded')
     Assert ($preview.configurationIncluded -and $preview.files -ge 5) 'snapshot includes databases, photo and configuration'
     Assert ((Get-Content (Join-Path $fixtureRoot 'expanded\.env.backup') -Raw).Contains('original-test-key')) 'configuration keys survive archive'
+    Assert (!(Test-Path (Join-Path $fixtureRoot 'expanded\device-credential-key'))) 'device key is excluded from backup'
+    Put $keyFile 'different-fixture-key'
+    Rejects { Expand-VerifiedBackup $archive (Join-Path $fixtureRoot 'wrong-key') } 'wrong credential key rejected before database restore'
+    Remove-Item -LiteralPath $keyFile
+    Rejects { Expand-VerifiedBackup $archive (Join-Path $fixtureRoot 'missing-key') } 'missing credential key rejected before database restore'
+    Put $keyFile 'fixture-key-kept-separately'
 
     $bad = Join-Path $fixtureRoot 'traversal.zip'
     $zip = [IO.Compression.ZipFile]::Open($bad, 'Create')

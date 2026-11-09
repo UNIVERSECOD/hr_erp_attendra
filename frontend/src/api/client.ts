@@ -1,8 +1,10 @@
 import axios from 'axios'
+import { useAuthStore } from '../store/authStore'
 
 const API_URL = import.meta.env.VITE_API_URL || ''
 
 const client = axios.create({
+  withCredentials: true,
   baseURL: `${API_URL}/api`,
   headers: {
     'Content-Type': 'application/json',
@@ -15,18 +17,9 @@ client.interceptors.request.use((config) => {
     delete config.headers['Content-Type']
   }
 
-  // Read token from Zustand persisted storage
-  const authStorage = localStorage.getItem('auth-storage')
-  if (authStorage) {
-    try {
-      const { state } = JSON.parse(authStorage)
-      if (state?.token) {
-        config.headers.Authorization = `Bearer ${state.token}`
-      }
-    } catch {
-      // ignore parse errors
-    }
-  }
+  config.headers['X-Attendra-Client'] = 'web'
+  const csrfToken = useAuthStore.getState().csrfToken
+  if (csrfToken) config.headers['X-CSRF-Token'] = csrfToken
   return config
 })
 
@@ -36,6 +29,7 @@ client.interceptors.response.use(
     const status = error.response?.status
     const url = String(error.config?.url || '')
     const isAuthEndpoint =
+      url.includes('/auth/session/') ||
       url.includes('/auth/login') ||
       url.includes('/auth/signup') ||
       url.includes('/auth/initial-setup') ||
@@ -43,7 +37,7 @@ client.interceptors.response.use(
 
     // Do not bounce login/signup pages to /login on credential errors.
     if (status === 401 && !isAuthEndpoint) {
-      localStorage.removeItem('auth-storage')
+      useAuthStore.getState().clearSession()
       window.location.href = '/login'
     }
     return Promise.reject(error)

@@ -80,7 +80,7 @@ export default function InitialSetupPage() {
     setSubmitting(true)
     try {
       const { data } = await authApi.completeInitialSetup(password, confirmPassword, setupToken.trim())
-      setAuth(data.token, data.user)
+      setAuth(data)
       navigate('/', { replace: true })
     } catch (requestError: unknown) {
       const message = getApiErrorMessage(requestError, t('initialSetup.setupFailed'))

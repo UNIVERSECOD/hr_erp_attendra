@@ -33,6 +33,7 @@ public class DeviceController {
     private final DeviceWorkerService deviceWorkerService;
     private final IsapiClient isapiClient;
     private final AcsEventHistoryPoller historyPoller;
+    private final com.abv.hrerpisapi.device.DeviceTargetPolicy targetPolicy;
 
     @GetMapping
     public List<DeviceResponse> list(@RequestParam(required = false) Boolean enabled) {
@@ -61,18 +62,21 @@ public class DeviceController {
     public DeviceResponse create(@RequestBody DeviceUpsertRequest request) {
         log.info("ActionLog.device.create.started ip={} enabled={}", trimToNull(request.ip()), request.enabled());
         DeviceEntity device = new DeviceEntity();
+        targetPolicy.requireAllowed(request.ip());
         applyUpsert(device, request, true);
+        requireOnline(device);
         DeviceEntity saved = deviceRepository.save(device);
         if (saved.isEnabled()) {
             deviceWorkerService.startDevice(saved);
         }
         log.info("ActionLog.device.create.ended deviceId={} ip={} enabled={}", saved.getId(), saved.getIp(), saved.isEnabled());
-        return toResponse(saved, findCursor(saved.getId()));
+        return toResponse(saved, deviceCursorService.markOnline(saved.getId()));
     }
 
     @PutMapping("/{id}")
     public DeviceResponse update(@PathVariable Long id, @RequestBody DeviceUpsertRequest request) {
         log.info("ActionLog.device.update.started deviceId={} ip={} enabled={}", id, trimToNull(request.ip()), request.enabled());
+        targetPolicy.requireAllowed(request.ip());
         DeviceEntity device = requireDevice(id);
         String previousIp = device.getIp();
         String previousUsername = device.getUsername();
@@ -82,9 +86,10 @@ public class DeviceController {
         boolean connectionChanged = !Objects.equals(previousIp, device.getIp())
                 || !Objects.equals(previousUsername, device.getUsername())
                 || !Objects.equals(previousPassword, device.getPassword());
+        if (connectionChanged) requireOnline(device);
         DeviceEntity saved = deviceRepository.save(device);
         if (connectionChanged) {
-            deviceCursorService.markOffline(saved.getId());
+            deviceCursorService.markOnline(saved.getId());
         }
         if (saved.isEnabled()) {
             if (wasEnabled && connectionChanged) {
@@ -201,6 +206,15 @@ public class DeviceController {
     private DeviceEntity requireDevice(Long id) {
         return deviceRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Device not found"));
+    }
+
+    private void requireOnline(DeviceEntity device) {
+        IsapiClient.DeviceStatusCheckResult result = isapiClient.checkDeviceStatus(device);
+        if (result.online()) return;
+        String message = result.statusCode() == 401 || result.statusCode() == 403
+                ? "Cihaz giriş məlumatlarını qəbul etmədi"
+                : "Cihaza qoşulmaq mümkün olmadı və ya gözlənilən cihaz cavabı alınmadı";
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
     private void applyUpsert(DeviceEntity device, DeviceUpsertRequest request, boolean create) {

@@ -33,6 +33,9 @@ import java.util.UUID;
 @Service
 public class IsapiClient {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.abv.hrerpisapi.device.DeviceTargetPolicy targetPolicy;
+
     private static final ObjectMapper OM = new ObjectMapper();
 
     // Device expects ISO8601 with offset (e.g. 2026-04-21T15:19:00+04:00)
@@ -805,11 +808,22 @@ public class IsapiClient {
 
     public record UserOperationResult(boolean success, int statusCode, String responseSnippet) {}
 
+    static boolean isDeviceInfo(String body) {
+        if (body == null) return false;
+        try {
+            JsonNode info = OM.readTree(body).path("DeviceInfo");
+            return info.isObject() && (info.hasNonNull("model") || info.hasNonNull("serialNumber"));
+        } catch (Exception ignored) {
+            return body.contains("<DeviceInfo") && body.contains("</DeviceInfo>")
+                    && (body.contains("<model>") || body.contains("<serialNumber>"));
+        }
+    }
+
     public DeviceStatusCheckResult checkDeviceStatus(DeviceEntity device) {
         try {
             HttpResponse<String> resp = clientFor(device).get("/ISAPI/System/deviceInfo?format=json");
             return new DeviceStatusCheckResult(
-                    resp.statusCode() == 200,
+                    resp.statusCode() == 200 && isDeviceInfo(resp.body()),
                     resp.statusCode(),
                     snippet(resp.body()));
         } catch (Exception e) {
@@ -915,6 +929,7 @@ public class IsapiClient {
     }
 
     private DigestHttpClient clientFor(DeviceEntity device) {
+        targetPolicy.requireAllowed(device.getIp());
         return new DigestHttpClient(
                 "http://" + device.getIp(),
                 device.getUsername(),

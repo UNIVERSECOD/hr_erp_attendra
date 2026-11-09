@@ -45,6 +45,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class HikDeviceUserImportServiceTest {
+    @Mock private DeviceTargetPolicy targetPolicy;
 
     @Mock private RestTemplate restTemplate;
     @Mock private DeviceConfigRepository deviceConfigRepository;
@@ -69,7 +70,7 @@ class HikDeviceUserImportServiceTest {
                 employeeAreaRepository,
                 branchRepository,
                 tenantRepository,
-                encryptionUtil,
+                encryptionUtil, targetPolicy,
                 new ObjectMapper(),
                 employeeFaceImageService,
                 isapiEmployeeUserSyncService);

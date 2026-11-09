@@ -44,6 +44,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         boolean isAuthEndpoint = "POST".equalsIgnoreCase(request.getMethod())
                 && (path.contains("/auth/login")
+                || path.contains("/auth/session/login")
+                || path.contains("/auth/session/initial-setup")
                 || path.contains("/auth/signup")
                 || path.contains("/auth/initial-setup"));
 

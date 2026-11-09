@@ -34,6 +34,7 @@ import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class AuthServiceTest {
+    @org.mockito.Mock private AuditLogService auditLogService;
 
     @Mock
     private InitialSetupGuard initialSetupGuard;

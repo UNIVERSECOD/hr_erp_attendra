@@ -13,6 +13,7 @@ import { doorRoleLabel, statusLabel } from '../i18n/labels.ts'
 import { getApiErrorMessage } from '../utils/apiError.ts'
 import { isDeviceOnline, relativeTime, ONLINE_THRESHOLD_MINUTES } from '../utils/deviceOnline.ts'
 import { toast } from '../store/toastStore.ts'
+import { splitDeviceEndpoint } from '../utils/deviceEndpoint'
 
 interface DeviceFormData {
   deviceName: string
@@ -44,6 +45,7 @@ export default function DevicesPage() {
   const [form, setForm] = useState<DeviceFormData>(defaultForm)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [deleteConfirm, setDeleteConfirm] = useState<DeviceConfig | null>(null)
   const [syncingId, setSyncingId] = useState<number | null>(null)
   const [syncFeedback, setSyncFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null)
@@ -118,6 +120,7 @@ export default function DevicesPage() {
   }
 
   const openCreate = () => {
+    setFieldErrors({})
     setEditingDevice(null)
     setForm(defaultForm)
     setSelectedDoorId('')
@@ -129,11 +132,12 @@ export default function DevicesPage() {
   }
 
   const openEdit = (device: DeviceConfig) => {
+    setFieldErrors({})
     setEditingDevice(device)
     setForm({
       deviceName: device.deviceName || '',
-      deviceIp: device.deviceIp,
-      devicePort: device.devicePort || 80,
+      deviceIp: splitDeviceEndpoint(device.deviceIp).host,
+      devicePort: splitDeviceEndpoint(device.deviceIp, device.devicePort || 80).port,
       username: device.username || 'admin',
       password: '',
       branchId: device.branchId || '',
@@ -150,7 +154,7 @@ export default function DevicesPage() {
   }
 
   useEffect(() => {
-    if (linkOpened.current) return
+    if (linkOpened.current || !canReconcile) return
     const deviceId = Number(searchParams.get('device'))
     const areaId = Number(searchParams.get('area'))
     const device = devices.find(d => d.id === deviceId)
@@ -161,13 +165,17 @@ export default function DevicesPage() {
   }, [devices, searchParams])
 
   const handleSave = async () => {
-    if (!form.deviceIp.trim()) { setFormError('Cihaz IP-si tələb olunur.'); return }
-    if (!form.username.trim()) { setFormError('İstifadəçi adı tələb olunur.'); return }
-    if (!editingDevice && !form.password.trim()) { setFormError('Şifrə tələb olunur.'); return }
+    const errors: Record<string, string> = {}
+    if (!form.deviceIp.trim()) errors.deviceIp = 'Cihaz IP-si tələb olunur.'
+    if (form.devicePort !== '' && (!Number.isInteger(form.devicePort) || form.devicePort < 1 || form.devicePort > 65535)) errors.devicePort = 'Port 1–65535 aralığında olmalıdır.'
+    if (!form.username.trim()) errors.username = 'İstifadəçi adı tələb olunur.'
+    if (!editingDevice && !form.password.trim()) errors.password = 'Şifrə tələb olunur.'
     if (form.branchId && selectedDoorId === 'new' && !newDoorName.trim()) {
-      setFormError('Yeni qapı yaradarkən qapı adı tələb olunur.')
-      return
+      errors.newDoorName = 'Qapı adı tələb olunur.'
     }
+    setFieldErrors(errors)
+    setFormError(null)
+    if (Object.keys(errors).length) return
     setSaving(true)
     setFormError(null)
     try {
@@ -175,7 +183,7 @@ export default function DevicesPage() {
         ...form,
         devicePort: form.devicePort ? Number(form.devicePort) : 80,
         // Area membership is saved through the local endpoint shared with the area panel.
-        branchId: undefined,
+        branchId: form.branchId ? Number(form.branchId) : undefined,
       }
       let deviceId = editingDevice?.id
       if (editingDevice) {
@@ -185,6 +193,8 @@ export default function DevicesPage() {
         const createRes = await deviceApi.create(payload)
         const created = Array.isArray(createRes.data) ? createRes.data[0] : createRes.data?.data ?? createRes.data
         deviceId = typeof created?.id === 'number' ? created.id : undefined
+        // Keep the successful registration if a later area/door assignment fails.
+        if (deviceId) { setEditingDevice(created); setForm(current => ({ ...current, password: '' })) }
       }
 
       if (deviceId) {
@@ -213,7 +223,8 @@ export default function DevicesPage() {
       toast.success(editingDevice ? 'Cihaz yeniləndi' : 'Cihaz əlavə edildi')
     } catch (e: unknown) {
       const message = getApiErrorMessage(e, 'Cihazı yadda saxlamaq alınmadı')
-      setFormError(message)
+      if (/IP|port|ünvan/.test(message)) setFieldErrors({ deviceIp: message })
+      else setFormError(message)
       toast.error('Cihaz saxlanılmadı', message)
     } finally {
       setSaving(false)
@@ -382,7 +393,7 @@ export default function DevicesPage() {
               </svg>
               Qapıları idarə et
             </button>
-            <button
+            {canReconcile && <button
               onClick={openCreate}
               className="flex items-center gap-1.5 px-4 py-2 text-sm font-medium text-white rounded-lg transition-colors"
               style={{ background: '#a855f7' }}
@@ -391,7 +402,7 @@ export default function DevicesPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
               Cihaz əlavə et
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -457,7 +468,7 @@ export default function DevicesPage() {
               </svg>
             </div>
             <p className="text-gray-500 text-sm">Hələ heç bir cihaz qurulmayıb.</p>
-            <button onClick={openCreate} className="mt-3 text-sm font-medium" style={{ color: '#a855f7' }}>
+            <button hidden={!canReconcile} onClick={openCreate} className="mt-3 text-sm font-medium" style={{ color: '#a855f7' }}>
               + İlk cihazı əlavə et
             </button>
           </div>
@@ -521,7 +532,7 @@ export default function DevicesPage() {
                 <div className="hidden md:block text-center min-w-[130px]">
                   <p className="text-xs text-gray-400 mb-0.5">IP ünvanı</p>
                   <p className="text-sm font-mono text-gray-700">
-                    {device.deviceIp}{device.devicePort && device.devicePort !== 80 ? `:${device.devicePort}` : ''}
+                    {device.deviceIp}
                   </p>
                 </div>
 
@@ -540,7 +551,7 @@ export default function DevicesPage() {
 
                 {/* Actions */}
                 <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0">
-                  <button
+                  {canReconcile && <button
                     onClick={() => handleSync(device.id)}
                     disabled={syncingId === device.id}
                     className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors disabled:opacity-50"
@@ -550,7 +561,7 @@ export default function DevicesPage() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                     </svg>
                     {syncingId === device.id ? 'Sinxronlaşdırılır...' : 'Sinxron'}
-                  </button>
+                  </button>}
                   <button
                     onClick={() => openEmployeeAssignments(device)}
                     className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
@@ -573,12 +584,14 @@ export default function DevicesPage() {
                     {employeeSyncingId === device.id ? 'Göndərilir...' : 'Əməkdaş sinxronu'}
                   </button>
                   <button
+                    hidden={!canReconcile}
                     onClick={() => openEdit(device)}
                     className="px-3 py-1.5 text-xs font-medium text-gray-600 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
                   >
                     Redaktə et
                   </button>
                   <button
+                    hidden={!canReconcile}
                     onClick={() => setDeleteConfirm(device)}
                     className="px-3 py-1.5 text-xs font-medium text-red-600 bg-red-50 rounded-lg hover:bg-red-100 transition-colors"
                   >
@@ -623,6 +636,7 @@ export default function DevicesPage() {
                   placeholder="192.168.1.100"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
                 />
+                {fieldErrors.deviceIp && <p className="mt-1 text-xs text-red-600">{fieldErrors.deviceIp}</p>}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Port</label>
@@ -633,6 +647,7 @@ export default function DevicesPage() {
                   placeholder="80"
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
                 />
+                {fieldErrors.devicePort && <p className="mt-1 text-xs text-red-600">{fieldErrors.devicePort}</p>}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">İstifadəçi adı</label>
@@ -642,6 +657,7 @@ export default function DevicesPage() {
                   onChange={(e) => setForm({ ...form, username: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
                 />
+                {fieldErrors.username && <p className="mt-1 text-xs text-red-600">{fieldErrors.username}</p>}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -654,6 +670,7 @@ export default function DevicesPage() {
                   onChange={(e) => setForm({ ...form, password: e.target.value })}
                   className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
                 />
+                {fieldErrors.password && <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Ərazi</label>
@@ -707,6 +724,7 @@ export default function DevicesPage() {
                         placeholder="məs., Əsas qapı"
                         className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-purple-500 text-sm"
                       />
+                      {fieldErrors.newDoorName && <p className="mt-1 text-xs text-red-600">{fieldErrors.newDoorName}</p>}
                     </div>
                   )}
                   <div>

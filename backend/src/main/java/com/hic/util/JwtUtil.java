@@ -77,6 +77,10 @@ public class JwtUtil {
                 .compact();
     }
 
+    public Date extractExpiration(String token) {
+        return extractClaims(token).getExpiration();
+    }
+
     public boolean validateToken(String token) {
         try {
             Jwts.parser()

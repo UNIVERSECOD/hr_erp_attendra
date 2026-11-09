@@ -1,4 +1,5 @@
 import client from './client.ts'
+import { deviceEndpoint } from '../utils/deviceEndpoint'
 import { DeviceConfig, DeviceEmployeeAssignmentView, DeviceEmployeeSyncResult } from '../types'
 
 type DeviceWritePayload = Partial<DeviceConfig> & {
@@ -13,7 +14,7 @@ export type ReconciliationPreview = { token: string; expiresAt: string; deviceNa
 export type ReconciliationProgress = { nextStep: number; finished: boolean; outcomes: { row: ReconciliationRow; status: string; message: string }[] }
 
 const toIsapiUpsertPayload = (data: DeviceWritePayload) => ({
-  ip: data.deviceIp,
+  ip: data.deviceIp ? deviceEndpoint(data.deviceIp, data.devicePort) : undefined,
   username: data.username,
   ...(data.password?.trim() ? { password: data.password } : {}),
   name: data.deviceName,

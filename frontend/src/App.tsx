@@ -6,7 +6,8 @@ import AttendraBrand from './components/AttendraBrand.tsx'
 import ToastViewport from './components/ToastViewport.tsx'
 import DeviceHealthMonitor from './components/DeviceHealthMonitor.tsx'
 import { toast } from './store/toastStore.ts'
-import { getSessionTimerDelay, hasUsableAccessToken } from './utils/jwt.ts'
+const hasUsableSession = (expiresAt: number | null) => expiresAt !== null && expiresAt > Date.now()
+const getSessionTimerDelay = (expiresAt: number) => Math.max(0, expiresAt - Date.now())
 
 const LoginPage = lazy(() => import('./pages/LoginPage.tsx'))
 const InitialSetupPage = lazy(() => import('./pages/InitialSetupPage.tsx'))
@@ -33,50 +34,50 @@ const AuditLogPage = lazy(() => import('./pages/AuditLogPage.tsx'))
 const HR_ROLES = ['HEAD_OFFICE_HR', 'OFFICE_HR', 'DEPARTMENT_HR']
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, token } = useAuthStore()
-  return isAuthenticated && hasUsableAccessToken(token)
+  const { isAuthenticated, expiresAt } = useAuthStore()
+  return isAuthenticated && hasUsableSession(expiresAt)
     ? <>{children}</>
     : <Navigate to="/login" replace />
 }
 
 function HrRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, token, user } = useAuthStore()
-  if (!isAuthenticated || !hasUsableAccessToken(token)) return <Navigate to="/login" replace />
+  const { isAuthenticated, expiresAt, user } = useAuthStore()
+  if (!isAuthenticated || !hasUsableSession(expiresAt)) return <Navigate to="/login" replace />
   if (!user || !HR_ROLES.includes(user.userType)) return <Navigate to="/" replace />
   return <>{children}</>
 }
 
 function HeadOfficeHrRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, token, user } = useAuthStore()
-  if (!isAuthenticated || !hasUsableAccessToken(token)) return <Navigate to="/login" replace />
+  const { isAuthenticated, expiresAt, user } = useAuthStore()
+  if (!isAuthenticated || !hasUsableSession(expiresAt)) return <Navigate to="/login" replace />
   if (!user || user.userType !== 'HEAD_OFFICE_HR') return <Navigate to="/" replace />
   return <>{children}</>
 }
 
 function SessionExpiryGuard() {
   const { pathname } = useLocation()
-  const { token, isAuthenticated, logout } = useAuthStore()
+  const { expiresAt, isAuthenticated, clearSession } = useAuthStore()
   const navigate = useNavigate()
 
   useEffect(() => {
-    if (!isAuthenticated || !token || pathname === '/backup-progress') return
+    if (!isAuthenticated || !expiresAt || pathname === '/backup-progress') return
 
     let timeoutId: number | undefined
     let sessionEnded = false
 
     const endExpiredSession = () => {
-      if (hasUsableAccessToken(token)) return false
+      if (hasUsableSession(expiresAt)) return false
       if (sessionEnded) return true
       sessionEnded = true
       toast.info('Sessiya başa çatdı', 'Davam etmək üçün yenidən daxil olun.')
-      logout()
+      clearSession()
       navigate('/login', { replace: true })
       return true
     }
 
     const scheduleExpiryCheck = () => {
       if (endExpiredSession()) return
-      const delay = getSessionTimerDelay(token)
+      const delay = getSessionTimerDelay(expiresAt)
       if (delay === null) {
         endExpiredSession()
         return
@@ -99,7 +100,7 @@ function SessionExpiryGuard() {
       window.removeEventListener('focus', endExpiredSession)
       document.removeEventListener('visibilitychange', checkWhenActive)
     }
-  }, [isAuthenticated, logout, navigate, token, pathname])
+  }, [isAuthenticated, clearSession, navigate, expiresAt, pathname])
 
   return null
 }
@@ -113,6 +114,9 @@ function AppLayout({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
+  const { initialized, restore } = useAuthStore()
+  useEffect(() => { void restore() }, [restore])
+  if (!initialized) return <div className="p-6">Yüklənir…</div>
   return (
     <BrowserRouter>
       <SessionExpiryGuard />

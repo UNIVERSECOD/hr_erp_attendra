@@ -113,7 +113,7 @@ class EmployeeFaceDeviceSyncServiceTest {
                 HttpStatus.BAD_REQUEST,
                 "Bad Request",
                 HttpHeaders.EMPTY,
-                "{\"message\":\"Şəkil formatı dəstəklənmir. JPG və ya PNG faylı seçin.\"}".getBytes(),
+                "{\"message\":\"Şəkil formatı dəstəklənmir. JPG və ya PNG faylı seçin.\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8),
                 java.nio.charset.StandardCharsets.UTF_8);
         when(restTemplate.exchange(
                 eq("http://isapi:8081/api/devices/101/users/77/face"),

@@ -208,7 +208,7 @@ export default function SettingsPage() {
       setConfirmPassword('')
       setPasswordSuccess(t('settings.passwordUpdated'))
       toast.success('Şifrə dəyişdirildi. Yenidən daxil olun.')
-      useAuthStore.getState().logout()
+      useAuthStore.getState().clearSession()
       window.location.assign('/login')
     } catch (requestError: unknown) {
       const message = getApiErrorMessage(requestError, t('settings.passwordUpdateFailed'))

@@ -27,6 +27,7 @@ public class DeviceWorkerService {
     private final DeviceRepository deviceRepository;
     private final AcsIngestService acsIngestService;
     private final IsapiEventMapper eventMapper;
+    private final com.abv.hrerpisapi.device.DeviceTargetPolicy targetPolicy;
 
     @Value("${isapi.alertStream.disconnectBackoffBaseSeconds:3}")
     private int disconnectBackoffBaseSeconds;
@@ -44,6 +45,7 @@ public class DeviceWorkerService {
     }
 
     public void startDevice(DeviceEntity device) {
+        targetPolicy.requireAllowed(device.getIp());
         Thread existing = activeThreads.get(device.getId());
         if (existing != null) {
             if (existing.isAlive()) {

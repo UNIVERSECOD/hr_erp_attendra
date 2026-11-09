@@ -14,6 +14,22 @@ public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
 
+    public void authentication(com.hic.model.User user, String action) {
+        try {
+            AuditLog entry = new AuditLog();
+            entry.setTenantId(user.getTenantId());
+            entry.setUserId(user.getId());
+            entry.setUsername(user.getUsername());
+            entry.setAction(action);
+            entry.setEntityType("User");
+            entry.setEntityId(String.valueOf(user.getId()));
+            entry.setDetails("Hesab təhlükəsizliyi əməliyyatı");
+            auditLogRepository.save(entry);
+        } catch (Exception e) {
+            log.warn("Authentication audit could not be saved");
+        }
+    }
+
     public void log(String action, String entityType, String entityId, String details, String ipAddress) {
         try {
             AuditLog auditLog = new AuditLog();

@@ -35,6 +35,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         TenantContext.clear();
 
         try {
+            if (!SessionCookies.permits(request)) {
+                response.setStatus(403);
+                response.setCharacterEncoding("UTF-8");
+                response.setContentType("application/json");
+                response.getWriter().write("{\"message\":\"Sessiya təhlükəsizlik yoxlaması uğursuz oldu\"}");
+                return;
+            }
             authenticateRequest(request);
             filterChain.doFilter(request, response);
         } finally {
@@ -45,11 +52,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private void authenticateRequest(HttpServletRequest request) {
         String authHeader = request.getHeader("Authorization");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            return;
+        String token = SessionCookies.token(request);
+        if (token == null && authHeader != null && authHeader.startsWith("Bearer ")) {
+            token = authHeader.substring(7);
         }
-
-        String token = authHeader.substring(7);
+        if (token == null) return;
+        final String accessToken = token;
         try {
             if (!jwtUtil.validateToken(token) || !jwtUtil.isAccessToken(token)) {
                 return;
@@ -63,7 +71,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             userRepository.findByUsername(username)
                     .filter(user -> !user.isPasswordSetupRequired())
                     .filter(user -> user.getTenantId() != null)
-                    .filter(user -> jwtUtil.extractSessionVersion(token) == user.getSessionVersion())
+                    .filter(user -> jwtUtil.extractSessionVersion(accessToken) == user.getSessionVersion())
                     .ifPresent(user -> {
                         String role = "ROLE_" + user.getUserType().name();
                         var authToken = new UsernamePasswordAuthenticationToken(

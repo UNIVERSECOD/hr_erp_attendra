@@ -1,0 +1,8 @@
+{
+    auto_https disable_redirects
+}
+https://{$ATTENDRA_DOMAIN} {
+    tls /etc/caddy/tls/cert.pem /etc/caddy/tls/key.pem
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy frontend:80
+}

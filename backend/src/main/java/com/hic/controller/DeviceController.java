@@ -35,6 +35,7 @@ public class DeviceController {
     private final DoorAttendanceSyncService doorAttendanceSyncService;
     private final EncryptionUtil encryptionUtil;
     private final com.hic.repository.BranchRepository branchRepository;
+    private final com.hic.service.DeviceTargetPolicy targetPolicy;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<DeviceSyncDTO.DeviceConfigDTO>>> getAll() {
@@ -55,11 +56,13 @@ public class DeviceController {
     }
 
     @PostMapping("/sync")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.SyncResultDTO>> syncFromIsapi() {
         return ResponseEntity.ok(ApiResponse.success(deviceService.syncFromIsapi()));
     }
 
     @PostMapping
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> create(
             @RequestBody DeviceSyncDTO.DeviceUpsertRequest req) {
         DeviceSyncDTO.DeviceConfigDTO dto = toConfigDTO(req);
@@ -69,10 +72,12 @@ public class DeviceController {
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> update(
             @PathVariable Long id,
             @RequestBody DeviceSyncDTO.DeviceUpsertRequest req) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
+        if (req.getBranchId() == null) req.setBranchId(backendDevice.getBranchId());
         DeviceSyncDTO.DeviceConfigDTO dto = toConfigDTO(req);
         DeviceSyncDTO.DeviceConfigDTO isapiResult = deviceSyncService.updateDevice(
                 toIsapiId(backendDevice.getDeviceId()), dto);
@@ -81,6 +86,7 @@ public class DeviceController {
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
         try {
@@ -93,6 +99,7 @@ public class DeviceController {
     }
 
     @PatchMapping("/{id}/enabled")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> updateEnabled(
             @PathVariable Long id,
             @RequestBody DeviceSyncDTO.DeviceEnabledDTO dto) {
@@ -107,6 +114,7 @@ public class DeviceController {
     }
 
     @PostMapping("/{id}/start")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceRuntimeDTO>> start(@PathVariable Long id) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
         return ResponseEntity.ok(ApiResponse.success(
@@ -114,6 +122,7 @@ public class DeviceController {
     }
 
     @PostMapping("/{id}/stop")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceRuntimeDTO>> stop(@PathVariable Long id) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
         return ResponseEntity.ok(ApiResponse.success(
@@ -128,6 +137,7 @@ public class DeviceController {
     }
 
     @PostMapping("/{id}/sync")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.SyncResultDTO>> sync(@PathVariable Long id) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
         DeviceSyncDTO.SyncResultDTO result = deviceSyncService.syncDevice(toIsapiId(backendDevice.getDeviceId()));
@@ -139,6 +149,7 @@ public class DeviceController {
     }
 
     @PostMapping("/{deviceConfigId}/assign-door")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> assignDoor(
             @PathVariable Long deviceConfigId,
             @RequestBody DoorDTO.AssignDoorRequest dto) {
@@ -155,6 +166,7 @@ public class DeviceController {
      * <p>POST /api/devices/{id}/import-users
      */
     @PostMapping("/{id}/import-users")
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<HikUserInfoSearchDTO.ImportResultDTO>> importUsers(
             @PathVariable Long id) {
         HikUserInfoSearchDTO.ImportResultDTO result = hikDeviceUserImportService.importUsersFromDevice(id);
@@ -167,6 +179,7 @@ public class DeviceController {
                     .filter(branch -> branch.getTenantId().equals(TenantContext.getTenantId()))
                     .orElseThrow(() -> new ResourceNotFoundException("Branch", req.getBranchId()));
         }
+        targetPolicy.requireAllowed(req.getIp(), req.getBranchId());
         DeviceSyncDTO.DeviceConfigDTO dto = new DeviceSyncDTO.DeviceConfigDTO();
         dto.setDeviceIp(req.getIp());
         dto.setUsername(req.getUsername());

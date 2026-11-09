@@ -9,16 +9,6 @@ interface EmployeeAvatarProps {
   alt?: string
 }
 
-function readAuthToken(): string | null {
-  try {
-    const authStorage = localStorage.getItem('auth-storage')
-    if (!authStorage) return null
-    const { state } = JSON.parse(authStorage)
-    return state?.token ?? null
-  } catch {
-    return null
-  }
-}
 
 /**
  * Loads employee profile photos through the backend API with JWT auth.
@@ -48,11 +38,10 @@ export default function EmployeeAvatar({
       const imageUrl = faceImageUrl.startsWith('http')
         ? faceImageUrl
         : `${apiBase}${faceImageUrl}`
-      const token = readAuthToken()
 
       try {
         const response = await fetch(imageUrl, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          credentials: 'include',
         })
         if (!response.ok) {
           if (!cancelled) setSrc(null)

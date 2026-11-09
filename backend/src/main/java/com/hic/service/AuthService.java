@@ -30,6 +30,7 @@ public class AuthService {
     private final JwtUtil jwtUtil;
     private final PasswordUtil passwordUtil;
     private final InitialSetupGuard initialSetupGuard;
+    private final AuditLogService auditLogService;
 
     /**
      * Role hierarchy: HEAD_OFFICE_HR > OFFICE_HR > DEPARTMENT_HR > EMPLOYEE.
@@ -115,9 +116,11 @@ public class AuthService {
         }
 
         if (!passwordUtil.verifyPassword(request.getPassword(), user.getPasswordHash())) {
+            auditLogService.authentication(user, "LOGIN_FAILED");
             throw new UnauthorizedException("İstifadəçi adı və ya şifrə yanlışdır");
         }
 
+        auditLogService.authentication(user, "LOGIN");
         return createLoginResponse(user);
     }
 
@@ -175,6 +178,15 @@ public class AuthService {
         user.setPasswordHash(passwordUtil.hashPassword(request.getNewPassword()));
         user.setSessionVersion(user.getSessionVersion() + 1);
         userRepository.save(user);
+    }
+
+    @Transactional
+    public void revokeSessions(String username) {
+        User user = userRepository.findByUsernameForUpdate(username)
+                .orElseThrow(() -> new UnauthorizedException("İstifadəçi tapılmadı"));
+        user.setSessionVersion(user.getSessionVersion() + 1);
+        userRepository.save(user);
+        auditLogService.authentication(user, "SESSIONS_REVOKED");
     }
 
     public boolean verifyToken(String token) {

@@ -4,6 +4,7 @@ import { useAuthStore } from '../store/authStore.ts'
 import { t, type TranslationKey } from '../i18n/index.ts'
 import { roleLabel } from '../i18n/labels.ts'
 import AttendraBrand from './AttendraBrand.tsx'
+import { toast } from '../store/toastStore.ts'
 
 const HR_ROLES = ['HEAD_OFFICE_HR', 'OFFICE_HR', 'DEPARTMENT_HR']
 
@@ -185,9 +186,13 @@ export default function Layout({ children }: { children: ReactNode }) {
 
   const visibleNavItems = navItems.filter((item) => !item.headOfficeOnly || isHeadOfficeHr)
 
-  const handleLogout = () => {
-    logout()
-    navigate('/login')
+  const handleLogout = async () => {
+    try {
+      await logout()
+      navigate('/login')
+    } catch {
+      toast.error('Çıxış alınmadı', 'Serverlə bağlantını yoxlayıb yenidən cəhd edin.')
+    }
   }
 
   const isSignupActive = location.pathname === '/signup' || location.pathname === '/register'

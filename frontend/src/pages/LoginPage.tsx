@@ -47,7 +47,7 @@ export default function LoginPage() {
     setLoading(true)
     try {
       const res = await authApi.login(username.trim(), password)
-      setAuth(res.data.token, res.data.user)
+      setAuth(res.data)
       navigate('/')
     } catch {
       setError(t('login.invalidCredentials'))

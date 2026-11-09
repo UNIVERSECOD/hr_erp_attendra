@@ -23,6 +23,7 @@ public class DeviceAreaController {
     public record AreaRequest(Long branchId) {}
     public record HealthView(boolean available, List<DeviceSyncDTO.DeviceConfigDTO> devices) {}
 
+    @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     @PutMapping("/{id}/area")
     public ApiResponse<DeviceSyncDTO.DeviceConfigDTO> assign(@PathVariable Long id, @RequestBody AreaRequest request) {
         areas.assign(id, request.branchId());

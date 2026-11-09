@@ -191,7 +191,7 @@ export const az = {
     currentSession: 'Cari sessiya',
     currentSessionDesc: 'Hazırda aktiv · Bu cihaz',
     tokenExpiration: 'Giriş nişanının müddəti',
-    tokenExpirationDesc: '24 saat (server tərəfində tənzimlənib)',
+    tokenExpirationDesc: 'Standart 30 dəqiqə (server tərəfində tənzimlənir)',
   },
   accessLogs: {
     title: 'Keçid jurnalı',

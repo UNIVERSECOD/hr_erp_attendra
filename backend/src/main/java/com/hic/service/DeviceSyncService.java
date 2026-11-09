@@ -217,6 +217,14 @@ public class DeviceSyncService {
         return result;
     }
 
+    private String safeUpstreamMessage(HttpStatusCodeException ex) {
+        try {
+            String message = new com.fasterxml.jackson.databind.ObjectMapper().readTree(ex.getResponseBodyAsString()).path("message").asText();
+            if (!message.isBlank() && message.length() <= 400) return message;
+        } catch (Exception ignored) { }
+        return "Cihaz xidməti sorğunu yerinə yetirə bilmədi (HTTP " + ex.getStatusCode().value() + ")";
+    }
+
     private void exchange(String url, HttpMethod method, Object body) {
         log.info("ActionLog.exchange.start");
         exchangeForObject(url, method, body, Void.class);
@@ -230,7 +238,7 @@ public class DeviceSyncService {
             ResponseEntity<T> response = restTemplate.exchange(url, method, entity, responseType);
             return response.getBody();
         } catch (HttpStatusCodeException ex) {
-            throw new UpstreamApiException(ex.getStatusCode(), ex.getResponseBodyAsString());
+            throw new UpstreamApiException(ex.getStatusCode(), safeUpstreamMessage(ex));
         } catch (ResourceAccessException ex) {
             throw new DeviceSyncException("ISAPI service is unavailable");
         } finally {
@@ -250,7 +258,7 @@ public class DeviceSyncService {
             );
             return response.getBody() == null ? Collections.emptyList() : response.getBody();
         } catch (HttpStatusCodeException ex) {
-            throw new UpstreamApiException(ex.getStatusCode(), ex.getResponseBodyAsString());
+            throw new UpstreamApiException(ex.getStatusCode(), safeUpstreamMessage(ex));
         } catch (ResourceAccessException ex) {
             throw new DeviceSyncException("ISAPI service is unavailable");
         } finally {

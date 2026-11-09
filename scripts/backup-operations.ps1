@@ -209,9 +209,12 @@ function New-BackupSnapshot($Folder, $Archive) {
         $hashes[$relative] = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     }
     $version = @(Invoke-BackupSql "SELECT version FROM flyway_schema_history_backend WHERE success ORDER BY installed_rank DESC LIMIT 1;" 'hic_backend')[0]
+    $credentialKeyFile = Join-Path $script:BackupRoot 'runtime\device-credential-key'
+    $credentialKeyHash = if (Test-Path -LiteralPath $credentialKeyFile) { (Get-FileHash -LiteralPath $credentialKeyFile -Algorithm SHA256).Hash } else { $null }
     Write-OperationJson (Join-Path $Folder 'manifest.json') @{
         format = 2; status = 'SUCCESS'; mode = $script:Mode; createdAt = [DateTimeOffset]::Now.ToString('o')
         schemaVersion = $version; hashes = $hashes; includes = @('hic_backend', 'hic_isapi', 'faces', 'configuration')
+        deviceCredentialKeySha256 = $credentialKeyHash
     }
     $zip = [IO.Compression.ZipFile]::Open($Archive, [IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -272,6 +275,13 @@ function Expand-VerifiedBackup($Archive, $Destination) {
         }
         $manifest = Get-Content -LiteralPath (Join-Path $Destination 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($manifest.status -ne 'SUCCESS') { throw 'Backup uğurla tamamlanmayıb' }
+        if ($manifest.PSObject.Properties['deviceCredentialKeySha256'] -and $manifest.deviceCredentialKeySha256) {
+            $credentialKeyFile = Join-Path $script:BackupRoot 'runtime\device-credential-key'
+            if (!(Test-Path -LiteralPath $credentialKeyFile) -or
+                (Get-FileHash -LiteralPath $credentialKeyFile -Algorithm SHA256).Hash -ne $manifest.deviceCredentialKeySha256) {
+                throw 'Backupun cihaz şifrələmə açarı bu quraşdırmaya uyğun deyil. Orijinal açar təhlükəsiz şəkildə bərpa edilməlidir.'
+            }
+        }
         foreach ($required in @('hic_backend', 'hic_isapi', 'faces')) {
             if (!$manifest.PSObject.Properties['includes'] -or $required -notin $manifest.includes) { throw 'Backupun tərkibi natamamdır' }
         }

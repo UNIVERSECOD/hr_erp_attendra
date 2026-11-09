@@ -288,12 +288,15 @@ try {
         }
 
         $backupBytes = Get-DirectoryBytes -Path $incompleteDirectory
+        $credentialKeyFile = Join-Path $resolvedProjectRoot 'runtime\device-credential-key'
+        $credentialKeyHash = if (Test-Path -LiteralPath $credentialKeyFile) { (Get-FileHash -LiteralPath $credentialKeyFile -Algorithm SHA256).Hash } else { $null }
         $manifest = [ordered]@{
             createdAt = [DateTimeOffset]::Now.ToString('o')
             status = 'SUCCESS'
             sizeBytes = $backupBytes
             retentionDays = 183
             includes = @('hic_backend', 'hic_isapi', 'faces', '.env-if-present')
+            deviceCredentialKeySha256 = $credentialKeyHash
         } | ConvertTo-Json
         [System.IO.File]::WriteAllText(
             (Join-Path $incompleteDirectory 'manifest.json'), $manifest, $utf8WithoutBom)

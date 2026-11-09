@@ -44,6 +44,7 @@ public class SecurityConfig {
                     response.getWriter().write("{\"status\":403,\"error\":\"Forbidden\"}");
                 }))
              .authorizeHttpRequests(auth -> auth
+                 .requestMatchers("/api/auth/session/login", "/api/auth/session/initial-setup").permitAll()
                  .requestMatchers("/api/auth/login").permitAll()
                  .requestMatchers("/api/auth/initial-setup").permitAll()
                  // Signup stays public only for first-user bootstrap; AuthService rejects later anonymous signups.

@@ -190,12 +190,19 @@ public final class IsapiAlertStreamRunner implements Runnable {
                 "-N",
                 "--connect-timeout", String.valueOf(CURL_CONNECT_TIMEOUT_SECONDS),
                 "--digest",
-                "-u", device.getUsername() + ":" + device.getPassword(),
+                "--config", "-",
                 "-H", "Accept: multipart/x-mixed-replace",
                 url
         )
                 .redirectErrorStream(false)
                 .start();
+
+        try (var configuration = p.getOutputStream()) {
+            String credentials = device.getUsername() + ":" + device.getPassword();
+            String escaped = credentials.replace("\\", "\\\\").replace("\"", "\\\"")
+                    .replace("\r", "\\r").replace("\n", "\\n");
+            configuration.write(("user = \"" + escaped + "\"\n").getBytes(StandardCharsets.UTF_8));
+        }
 
         InputStream raw = p.getInputStream();
         InputStream error = p.getErrorStream();

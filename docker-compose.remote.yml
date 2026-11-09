@@ -1,0 +1,21 @@
+# Use after configuring VPN routing/firewall and supplying a certificate.
+services:
+  backend:
+    environment:
+      APP_SESSION_SECURE: 'true'
+      CORS_ALLOWED_ORIGINS: https://${ATTENDRA_DOMAIN:?Set ATTENDRA_DOMAIN}
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - '${ATTENDRA_VPN_IP:?Set the host VPN interface IP}:443:443'
+    environment:
+      ATTENDRA_DOMAIN: ${ATTENDRA_DOMAIN:?Set ATTENDRA_DOMAIN}
+    volumes:
+      - ./infra/security/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${ATTENDRA_TLS_DIR:?Set the certificate directory}:/etc/caddy/tls:ro
+      - caddy_data:/data
+    depends_on:
+      - frontend
+volumes:
+  caddy_data:

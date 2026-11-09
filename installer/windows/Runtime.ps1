@@ -117,7 +117,9 @@ function Write-ServiceFiles($Config) {
  auto_https off
 }
 :$($Config.webPort) {
+ bind 127.0.0.1
  header {
+  Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' http://127.0.0.1:18765; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
   X-Content-Type-Options nosniff
   X-Frame-Options SAMEORIGIN
   Referrer-Policy strict-origin-when-cross-origin
