@@ -10,6 +10,7 @@ Mövcud **Cihaz əlavə et** düyməsi saxlanır. Ayrı təsdiq, gözləmə mər
 - DNS adı, URL yolu, istifadəçi məlumatlı URL, loopback/link-local/multicast ünvanları və alternativ rəqəm yazılışları qəbul edilmir. Yönləndirmə ilə başqa hədəfə çıxış mövcud Digest müştərisində bağlıdır.
 - Cihaz konfiqurasiyasını əlavə/dəyiş/sil, başlat/dayandır, ərazi/qapı təyin etmə və tarixçə sinxronu yalnız `HEAD_OFFICE_HR` üçündür. Əməkdaş məlumatı, davamiyyət, hesabat və mövcud ayrıca HR hesabı yaratma axını saxlanır.
 - Forma IP/port və tələb olunan sahə xətalarını həmin sahənin yanında göstərir. Cihaz yaradılıb sonrakı qapı/ərazi əməliyyatı uğursuz olarsa təkrar cəhd həmin qeydiyyatı redaktə edir.
+- Təkrar yoxlamada backend HTTP müştərisində cihazı aktiv/deaktiv edən `PATCH` düzəldildi. Bridge API açarı yalnız konfiqurasiya olunmuş ISAPI origin-inə göndərilir; birbaşa terminal sorğularından silinir. Əsas və health müştərilərində yönləndirmə bağlıdır. Yalnız vergüldən ibarət səhv ISAPI siyahısı keçid rejimini açmır.
 
 ### Ünvan qaydaları
 
@@ -33,6 +34,8 @@ Windows native quraşdırmasında eyni dəyərlər `native.json` daxilində `dev
 - Çıxış server cavabını gözləyir və həmin hesabın bütün access/refresh sessiyalarını ləğv edir. Serverə çatmaq mümkün deyilsə UI çıxışın uğurlu olduğunu göstərmir. Şifrə dəyişməsi də bütün əvvəlki sessiyaları ləğv edir.
 - Mövcud BCrypt şifrə saxlanması, giriş cəhdlərinin IP limiti, tenant yoxlamaları və rol iyerarxiyası saxlanır. Giriş, məlum hesab üçün səhv şifrə və sessiya ləğvi audit jurnalına şifrəsiz/token-siz yazılır.
 - Mövcud bearer API inteqrasiyaları saxlanır. `/auth/me` və `/auth/verify` cookie ilə də işləyir. Ayrı HR hesabı yaratmaq dəyişmir; yeni ərazi üzrə HR məlumat səlahiyyəti modeli və tətbiqdaxili MFA bu dəyişiklikdə əlavə olunmur.
+- Başqa brauzer vərəqində eyni hesab yenidən daxil olduqda köhnə CSRF dəyəri avtomatik yenilənir. Yalnız server əməliyyatı başlamadan verdiyi xüsusi CSRF xətası bir dəfə təkrarlanır; hesab dəyişibsə yazı yeni hesab adından göndərilmir. Brauzer yaddaşı bağlı olsa da giriş səhifəsi açılır.
+- Foto oxuma/silmə/yükləmə, cədvəl, köhnə fərdi iş qrafiki, vəzifə və əl ilə davamiyyət yazılarında şirkət sahiblik yoxlaması əlavə olunub. Yaratma sorğusundakı köhnə cədvəl/gün qaydası/qrafik ID-si mövcud qeydi əvəz etmir. Bu, ayrıca ərazi üzrə HR səlahiyyəti modelindən fərqli olaraq tenant sərhədini qoruyur.
 
 ## Cihaz şifrələri və backup
 
@@ -43,6 +46,8 @@ Yeni açar standart olaraq `runtime/device-credential-key` faylındadır. Backen
 **Açarı ayrıca qorunan, şifrələnmiş yerdə saxlayın.** Adi DB/konfiqurasiya backup-ına açarın özü daxil edilmir. Yeni backup manifesti yalnız açar faylının SHA-256 izini saxlayır; yanlış və ya olmayan açarla bərpa mövcud bazanı dəyişmədən rədd edilir. Eyni hostda bərpa runtime açarını saxlayır. Başqa hosta köçürüləndə əvvəlcə orijinal açar düzgün servis icazələri ilə ayrıca bərpa olunmalıdır. Açarın byte-larını, o cümlədən sonluqlarını dəyişməyin. Orijinal açar itərsə yeni ciphertext açıla bilməz.
 
 Köhnə backup-lar öz əvvəlki açıq/şifrələnmiş məzmununu saxlayır; bu dəyişiklik onları geriyə dönük qorumur. Yeni formatlı bazanı köhnə proqram versiyası ilə açmayın. Geri dönüş üçün upgrade-dən əvvəl yoxlanmış DB/foto/konfiqurasiya snapshot-ı və uyğun proqram versiyası saxlanmalıdır. Ümumi HR/biometrik backup məzmunu ayrıca tam arxiv şifrələməsi və məhdud giriş tələb edir.
+
+Backup bərpası cari hostun HTTPS/Secure-cookie, CORS, VPN/TLS və cihaz IP/port qaydalarını saxlayır. Uğurlu bərpada JWT imzalama açarı yenilənir: arxivdəki köhnə sessiya versiyası ləğv edilmiş tokeni yenidən etibarlı etmir və istifadəçilər yenidən daxil olur. Hesab şifrələri dəyişmir. Bərpa uğursuz olduqda dəqiq rollback əvvəlki konfiqurasiyanı, o cümlədən əvvəlki JWT açarını qaytarır.
 
 ## Uzaqdan qoşulma
 
@@ -63,12 +68,13 @@ Nginx və native Caddy CSP, frame və MIME qoruma başlıqları verir. Vite 6.4.
 
 ## Yoxlama nəticələri
 
-- Backend: 629 test və Maven package keçdi. ISAPI: 42 Maven testi/package və Gradle offline test keçdi.
-- Frontend: təmiz `npm ci`, 64 test, lint və production build keçdi. Rəsmi registry-yə cari npm audit: 0 məlum zəiflik qeydi.
-- PowerShell: 36 backup-operation və 70 backup assertion keçdi; yanlış/itmiş açarın bərpadan əvvəl rəddi daxildir.
+- Son təkrar yoxlama: backend 645 test və Maven package keçdi. ISAPI: 43 Maven testi/package və Gradle offline test keçdi.
+- Frontend: təmiz `npm ci`, 70 test, lint və production build keçdi. 327 dependency paketinin hamısının public npm registry mənbəyi olduğu yoxlandı; rəsmi registry-yə cari npm audit: 0 məlum zəiflik qeydi.
+- PowerShell: 44 backup-operation və 70 backup assertion keçdi; yanlış/itmiş açarın rəddi, host TLS/allowlist saxlanması, JWT yenilənməsi və dəqiq rollback daxildir.
 - Ayrı PostgreSQL-də fresh startup, V047/V048 və ISAPI V5/V6, açıq/legacy şifrələrin keçidi, yeni açarla açılması, yanlış açarın rəddi və istifadəçi hash/rol/tenant saxlanması yoxlandı. Hər iki real `pg_dump` yeni izolyasiya olunmuş bazalara `pg_restore` edildi; həmin bazalarla tətbiqlər yenidən başladı.
-- Əsas və bərpa olunmuş fixture-də eyni 24 HTTP şərti ayrı-ayrılıqda keçdi. Əlavə 19 HTTP yoxlaması ayrıca HR hesabı, normal oxuma, qeyri-inzibatçı cihaz yazılarının 403 rəddi, şifrə dəyişməsi və əvvəlki access/refresh sessiyalarının ləğvini əhatə etdi.
-- Brauzerdə giriş/refresh/çıxış, 11 əsas səhifəyə keçid və mövcud cihaz formasında qadağan IP-nin sahə yanında xətası yoxlandı. Son native Caddy ilə served build-də CSP vardı və son brauzer console-da error/warn yox idi. Testdəki cihazlar deaktiv sintetik qeydlərdir, real terminal deyil.
+- Son təkrar yoxlamada 150 HTTP şərti keçdi: 24 əsas və 24 bərpa olunmuş fixture yoxlaması, 19 ayrıca HR/rol/şifrə yoxlaması, 37 əməkdaş/foto/cədvəl/davamiyyət/Excel/CSV/CSRF yoxlaması, hər iki mühitdə 22 şirkətlərarası giriş və məlumat qorunması yoxlaması, 2 bərpadan sonra sessiya yoxlaması. Köhnə cookie ilkin tətbiqdə işləyirdi, yeni JWT açarlı bərpa tətbiqində 401 qaytardı.
+- Yenidən alınmış iki real `pg_dump` yeni bazalara bərpa edildi. İstifadəçi/hash/rol, əməkdaş, ərazi, cədvəl/gün qaydası/təyinat, vəzifə və foto qeydləri dəqiq müqayisədə eyni qaldı. Ayrı bərpa tətbiqi kopyalanmış foto faylını da qaytardı.
+- Brauzerdə son build ilə giriş/refresh/çıxış və 14 əsas səhifə yoxlandı. İkinci vərəqdə yenidən girişdən sonra köhnə vərəqdə ərazi bir dəfə uğurla saxlandı. Səhifə yoxlamalarının sonunda console error/warn siyahısı boş idi. İlkin yoxlamada cihaz formasında qadağan IP-nin sahə yanında xətası da təsdiqlənib. Bütün məlumatlar sintetikdir; fiziki terminala test sorğusu göndərilmədi.
 - Native və uzaq TLS Caddy konfiqurasiyaları ayrıca yoxlandı; TLS üçün yalnız müvəqqəti sintetik sertifikat istifadə edildi. Docker executable/daemon bu sessiyada əlçatan olmadığından Compose build/up/ps və real konteyner yoxlaması aparılmadı. Yeni Windows Setup EXE-si hazırlanmadı. Fiziki terminal, real VPN/MFA, firewall və real sertifikat yoxlanmadı.
 
 Bu nəticələr bütün mümkün kiberhücumlara qarşı zəmanət deyil. İşləyən hostun administrator/root səlahiyyəti ələ keçirilərsə prosesin istifadə etdiyi açara və terminal bağlantısına çatmaq mümkündür; bunu yalnız tətbiq daxilində şifrələmə həll etmir. Java/OS/container asılılıqları üçün tam cari CVE skanı və ayrıca penetrasiya testi bu yoxlamanın əhatəsində deyil.

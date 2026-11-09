@@ -3,6 +3,9 @@ package com.hic.controller;
 import com.hic.exception.GlobalExceptionHandler;
 import com.hic.service.EmployeeFaceImageService;
 import com.hic.service.EmployeeFaceSynchronizationService;
+import com.hic.repository.EmployeeRepository;
+import com.hic.model.Employee;
+import com.hic.util.TenantContext;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
@@ -12,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import java.io.ByteArrayOutputStream;
 import java.net.URI;
@@ -36,7 +40,14 @@ class EmployeeUploadLimitIntegrationTest {
     @EnableAutoConfiguration(exclude = {DataSourceAutoConfiguration.class,
             SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class})
     @Import({EmployeeFaceController.class, GlobalExceptionHandler.class})
-    static class UploadApplication { }
+    static class UploadApplication {
+        @Bean jakarta.servlet.Filter fixtureTenant() {
+            return (request, response, chain) -> {
+                TenantContext.setTenantId(1L);
+                try { chain.doFilter(request, response); } finally { TenantContext.clear(); }
+            };
+        }
+    }
 
     @LocalServerPort
     private int port;
@@ -47,8 +58,13 @@ class EmployeeUploadLimitIntegrationTest {
     @MockBean
     private EmployeeFaceSynchronizationService synchronization;
 
+    @MockBean
+    private EmployeeRepository employees;
+
     @Test
     void exactlyFiveMegabytesReachesUploadService() throws Exception {
+        Employee employee = new Employee(); employee.setTenantId(1L);
+        when(employees.findById(7L)).thenReturn(java.util.Optional.of(employee));
         // Tomcat deletes temporary parts after the response; inspect size during the call.
         when(synchronization.saveAndSync(eq(7L), any())).thenAnswer(invocation -> {
             org.springframework.web.multipart.MultipartFile file = invocation.getArgument(1);

@@ -39,7 +39,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 response.setStatus(403);
                 response.setCharacterEncoding("UTF-8");
                 response.setContentType("application/json");
-                response.getWriter().write("{\"message\":\"Sessiya təhlükəsizlik yoxlaması uğursuz oldu\"}");
+                response.getWriter().write("{\"code\":\"SESSION_CSRF_INVALID\",\"message\":\"Sessiya təhlükəsizlik yoxlaması uğursuz oldu\"}");
                 return;
             }
             authenticateRequest(request);

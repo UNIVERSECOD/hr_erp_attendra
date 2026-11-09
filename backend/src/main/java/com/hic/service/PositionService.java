@@ -39,15 +39,12 @@ public class PositionService {
     }
 
     public PositionDTO getById(Long id) {
-        return toDTO(positionRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Position", id)));
+        return toDTO(requirePosition(id));
     }
 
     @Transactional
     public PositionDTO create(PositionDTO dto) {
-        if (!departmentRepository.existsById(dto.getDepartmentId())) {
-            throw new ResourceNotFoundException("Department", dto.getDepartmentId());
-        }
+        requireDepartment(dto.getDepartmentId());
         Position position = new Position();
         position.setPositionName(dto.getPositionName());
         position.setDescription(dto.getDescription());
@@ -59,14 +56,11 @@ public class PositionService {
 
     @Transactional
     public PositionDTO update(Long id, PositionDTO dto) {
-        Position position = positionRepository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Position", id));
+        Position position = requirePosition(id);
+        if (dto.getDepartmentId() != null) requireDepartment(dto.getDepartmentId());
         position.setPositionName(dto.getPositionName());
         position.setDescription(dto.getDescription());
         if (dto.getDepartmentId() != null) {
-            if (!departmentRepository.existsById(dto.getDepartmentId())) {
-                throw new ResourceNotFoundException("Department", dto.getDepartmentId());
-            }
             position.setDepartmentId(dto.getDepartmentId());
         }
         return toDTO(positionRepository.save(position));
@@ -74,10 +68,23 @@ public class PositionService {
 
     @Transactional
     public void delete(Long id) {
-        if (!positionRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Position", id);
-        }
+        requirePosition(id);
         positionRepository.deleteById(id);
+    }
+
+    private Position requirePosition(Long id) {
+        Long tenantId = TenantContext.getTenantId();
+        return positionRepository.findById(id)
+                .filter(position -> tenantId != null && tenantId.equals(position.getTenantId()))
+                .orElseThrow(() -> new ResourceNotFoundException("Position", id));
+    }
+
+    private void requireDepartment(Long id) {
+        Long tenantId = TenantContext.getTenantId();
+        if (tenantId == null || id == null || departmentRepository.findById(id)
+                .filter(department -> tenantId.equals(department.getTenantId())).isEmpty()) {
+            throw new ResourceNotFoundException("Department", id);
+        }
     }
 
     private PositionDTO toDTO(Position position) {

@@ -52,6 +52,7 @@ public class AttendanceService {
 
     @Transactional
     public AttendanceLogDTO logAttendance(AttendanceDTO dto) {
+        requireEmployeeInCurrentTenant(dto.getEmployeeId());
         AttendanceLog log = new AttendanceLog();
         log.setEmployeeId(dto.getEmployeeId());
         log.setCheckInTime(dto.getCheckInTime());
@@ -94,6 +95,7 @@ public class AttendanceService {
 
     @Transactional
     public DailyAttendanceSummaryDTO generateDailySummary(Long employeeId, LocalDate date) {
+        requireEmployeeInCurrentTenant(employeeId);
         List<AttendanceLog> logs = findDayLogs(employeeId, date);
         AttendanceInferenceService.AttendanceInference inference = attendanceInferenceService.inferDay(logs, date);
         Employee employee = employeeRepository.findById(employeeId).orElse(null);
@@ -291,6 +293,14 @@ public class AttendanceService {
         dto.setIsLeave(s.getIsLeave());
         dto.setAttendanceStatus(s.getAttendanceStatus());
         return dto;
+    }
+
+    private void requireEmployeeInCurrentTenant(Long employeeId) {
+        Long tenantId = TenantContext.getTenantId();
+        // Background calculations have no request tenant; HR writes must stay inside their company.
+        if (tenantId != null && employeeRepository.findByTenantIdAndId(tenantId, employeeId).isEmpty()) {
+            throw new ResourceNotFoundException("Employee", employeeId);
+        }
     }
 
     private Employee getAccessibleEmployee(Long employeeId) {

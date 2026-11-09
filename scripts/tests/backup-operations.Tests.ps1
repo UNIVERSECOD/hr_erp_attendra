@@ -118,7 +118,7 @@ try {
         $job = Join-Path $script:OperationsRoot ([Guid]::NewGuid().ToString())
         New-Item -ItemType Directory $job | Out-Null
         $null = Expand-VerifiedBackup $archive (Join-Path $job 'incoming')
-        Put (Join-Path $project '.env') "POSTGRES_PASSWORD=current-host-password`nJWT_SECRET=current-session-key`nENCRYPTION_SECRET_KEY=current-encryption-key`nISAPI_API_KEY=current-api-key`nCORS_ALLOWED_ORIGINS=http://localhost:3001"
+        Put (Join-Path $project '.env') "POSTGRES_PASSWORD=current-host-password`nJWT_SECRET=current-session-key`nENCRYPTION_SECRET_KEY=current-encryption-key`nISAPI_API_KEY=current-api-key`nCORS_ALLOWED_ORIGINS=https://current.example`nAPP_SESSION_SECURE=true`nDEVICES_ALLOWED_TARGETS=1/2=10.50.2.10:80`nISAPI_ALLOWED_TARGETS=10.50.2.10:80`nATTENDRA_DOMAIN=current.example"
         $script:FakeFace = 'current-photo'
         $script:Databases = @{ hic_backend = 'current-backend'; hic_isapi = 'current-isapi' }
         $script:Calls.Clear(); $script:FailHealth = $rollback
@@ -129,12 +129,15 @@ try {
         Assert ($safety.configurationIncluded) 'automatic backup includes configuration'
         $state = Get-Content (Join-Path $job 'status.json') -Raw | ConvertFrom-Json
         $envFile = Read-EnvironmentFile (Join-Path $project '.env')
+        Assert ($envFile['APP_SESSION_SECURE'] -eq 'true' -and $envFile['ATTENDRA_DOMAIN'] -eq 'current.example') 'restore preserves host TLS security'
+        Assert ($envFile['DEVICES_ALLOWED_TARGETS'] -eq '1/2=10.50.2.10:80' -and $envFile['ISAPI_ALLOWED_TARGETS'] -eq '10.50.2.10:80') 'restore preserves host endpoint rules'
         if ($rollback) {
             Assert ($state.state -eq 'ERROR') 'failed health reports failure'
             Assert ($script:Databases.hic_backend -eq 'current-backend' -and $script:Databases.hic_isapi -eq 'current-isapi') 'failure rolls both original databases back'
             Assert ($envFile['ENCRYPTION_SECRET_KEY'] -eq 'current-encryption-key') 'failure restores original configuration'
             Assert ($script:InstalledFace -eq 'current-photo') 'failure restores original photos'
         } else {
+            Assert ($envFile['JWT_SECRET'] -notin @('original-test-only','current-session-key') -and $envFile['JWT_SECRET'].Length -ge 64) 'restore rotates the signing key so old access and refresh tokens cannot revive'
             Assert ($state.state -eq 'SUCCESS') 'successful restore reported'
             Assert ($script:Databases.hic_backend -eq 'restored' -and $script:Databases.hic_isapi -eq 'restored') 'both databases swapped only after backup'
             Assert ($envFile['POSTGRES_PASSWORD'] -eq 'current-host-password') 'host database connection password preserved'
@@ -148,7 +151,7 @@ try {
     # Native configuration merge is tested without touching SCM or a real native installation.
     $script:IsNative = $true
     $script:NativePath = Join-Path $project 'native.json'
-    $script:Native = [pscustomobject]@{ installRoot='D:\CurrentInstall'; dataRoot=$project; webPort=3000; databasePort=5434; backendPort=8080; isapiPort=8081; databasePassword='current-db'; jwtSecret='current-jwt'; encryptionKey='current-key'; apiKey='current-api' }
+    $script:Native = [pscustomobject]@{ installRoot='D:\CurrentInstall'; dataRoot=$project; webPort=3000; databasePort=5434; backendPort=8080; isapiPort=8081; databasePassword='current-db'; jwtSecret='current-jwt'; encryptionKey='current-key'; apiKey='current-api'; httpsOrigin='https://current.example'; deviceAllowedTargets='1/2=10.50.2.10:80'; isapiAllowedTargets='10.50.2.10:80' }
     $nativeSource = Join-Path $fixtureRoot 'native-source'
     New-Item -ItemType Directory $nativeSource | Out-Null
     Write-OperationJson (Join-Path $nativeSource '.env.backup') @{ installRoot='E:\OldInstall'; dataRoot='E:\OldData'; webPort=9000; databasePort=9001; backendPort=9002; isapiPort=9003; databasePassword='old-db'; jwtSecret='old-jwt'; encryptionKey='old-key'; apiKey='old-api' }
@@ -157,6 +160,9 @@ try {
     Assert ($script:Native.webPort -eq 3000 -and $script:Native.databasePort -eq 5434) 'native ports preserved'
     Assert ($script:Native.databasePassword -eq 'current-db') 'native database connection credential preserved'
     Assert ($script:Native.encryptionKey -eq 'old-key' -and $script:Native.apiKey -eq 'old-api') 'native application keys restored'
+    Assert ($script:Native.httpsOrigin -eq 'https://current.example') 'native restore preserves the HTTPS origin'
+    Assert ($script:Native.deviceAllowedTargets -eq '1/2=10.50.2.10:80' -and $script:Native.isapiAllowedTargets -eq '10.50.2.10:80') 'native restore preserves endpoint rules'
+    Assert ($script:Native.jwtSecret -notin @('old-jwt','current-jwt') -and $script:Native.jwtSecret.Length -ge 64) 'native restore invalidates past session signing keys'
     Write-Output "PASS: $script:Passed backup-operation assertions (fixtures only)"
 } finally {
     $resolved = [IO.Path]::GetFullPath($fixtureRoot)

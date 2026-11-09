@@ -343,6 +343,13 @@ function Test-BackupDatabase($Name) {
     return @(Invoke-BackupSql "SELECT 1 FROM pg_database WHERE datname='$Name';").Count -gt 0
 }
 
+function New-BackupSessionSecret {
+    $bytes = New-Object byte[] 48
+    $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+    try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
+    return [Convert]::ToBase64String($bytes)
+}
+
 function Install-BackupConfiguration($Source, [switch]$Exact) {
     if ($script:IsNative) {
         $restored = Get-Content -LiteralPath (Join-Path $Source '.env.backup') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -350,10 +357,17 @@ function Install-BackupConfiguration($Source, [switch]$Exact) {
             foreach ($field in @('installRoot', 'dataRoot', 'webPort', 'databasePort', 'backendPort', 'isapiPort', 'databasePassword')) {
                 $restored.$field = $script:Native.$field
             }
+            foreach ($field in @('httpsOrigin', 'deviceAllowedTargets', 'isapiAllowedTargets')) {
+                if ($script:Native.PSObject.Properties[$field]) {
+                    $restored | Add-Member -NotePropertyName $field -NotePropertyValue $script:Native.$field -Force
+                } else { $restored.PSObject.Properties.Remove($field) }
+            }
         }
         foreach ($field in @('jwtSecret', 'encryptionKey', 'apiKey')) {
             if (!$restored.PSObject.Properties[$field] -or !$restored.$field) { throw 'Backup konfiqurasiyası natamamdır' }
         }
+        # Restoring an old users table must not resurrect previously revoked sessions.
+        if (!$Exact) { $restored.jwtSecret = New-BackupSessionSecret }
         Write-OperationJson $script:NativePath $restored
         $script:Native = $restored
     } else {
@@ -365,9 +379,9 @@ function Install-BackupConfiguration($Source, [switch]$Exact) {
         if ($Exact) { Copy-Item -LiteralPath (Join-Path $Source '.env.backup') -Destination $path -Force }
         else {
             $lines = [IO.File]::ReadAllLines((Join-Path $Source '.env.backup'))
-            $hostKeys = '^\s*(POSTGRES_PASSWORD|CORS_ALLOWED_ORIGINS|COMPUTER_IP|COMPOSE_PROJECT_NAME)\s*='
+            $hostKeys = '^\s*(POSTGRES_PASSWORD|CORS_ALLOWED_ORIGINS|COMPUTER_IP|COMPOSE_PROJECT_NAME|APP_SESSION_SECURE|JWT_EXPIRATION_MS|DEVICES_ALLOWED_TARGETS|ISAPI_ALLOWED_TARGETS|DEVICE_CREDENTIAL_KEY_FILE|ATTENDRA_DOMAIN|ATTENDRA_VPN_IP|ATTENDRA_TLS_DIR)\s*='
             $hostLines = @([IO.File]::ReadAllLines($path) | Where-Object { $_ -match $hostKeys })
-            $result = @($lines | Where-Object { $_ -notmatch $hostKeys }) + $hostLines
+            $result = @($lines | Where-Object { $_ -notmatch $hostKeys -and $_ -notmatch '^\s*JWT_SECRET\s*=' }) + $hostLines + @('JWT_SECRET=' + (New-BackupSessionSecret))
             [IO.File]::WriteAllLines($path, $result, [Text.UTF8Encoding]::new($false))
         }
     }

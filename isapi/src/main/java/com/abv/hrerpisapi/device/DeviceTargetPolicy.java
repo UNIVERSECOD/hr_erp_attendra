@@ -13,9 +13,11 @@ import java.util.stream.Collectors;
 public class DeviceTargetPolicy {
     private final DeviceRepository devices;
     private final Set<String> configured;
+    private final boolean legacyRegistrationAllowed;
 
     public DeviceTargetPolicy(DeviceRepository devices, @Value("${isapi.allowed-targets:}") String allowed) {
         this.devices = devices;
+        legacyRegistrationAllowed = allowed.isBlank();
         configured = Arrays.stream(allowed.split(",")).map(String::trim).filter(s -> !s.isEmpty())
                 .map(DeviceAddress::normalize).collect(Collectors.toUnmodifiableSet());
     }
@@ -26,7 +28,7 @@ public class DeviceTargetPolicy {
         catch (IllegalArgumentException e) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage()); }
         if (configured.contains(normalized)) return;
         // Preserve existing installations. New endpoints require host configuration.
-        boolean registered = configured.isEmpty() && devices.findAll().stream()
+        boolean registered = legacyRegistrationAllowed && devices.findAll().stream()
                 .anyMatch(device -> matches(normalized, device.getIp()));
         if (!registered) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Bu IP və port üçün cihaz bağlantısına icazə verilməyib");

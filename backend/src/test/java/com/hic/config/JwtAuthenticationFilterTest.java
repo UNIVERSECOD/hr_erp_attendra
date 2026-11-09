@@ -35,6 +35,19 @@ class JwtAuthenticationFilterTest {
     }
 
     @Test
+    void rejectedCsrfCarriesRetryCodeAndNeverReachesTheOperation() throws Exception {
+        var request = new MockHttpServletRequest("POST", "/api/branches");
+        request.setCookies(new jakarta.servlet.http.Cookie(SessionCookies.NAME, "new-cookie"));
+        request.addHeader("X-CSRF-Token", SessionCookies.csrf("old-cookie"));
+        var response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+        filter.doFilter(request, response, chain);
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(response.getContentAsString()).contains("SESSION_CSRF_INVALID");
+        org.mockito.Mockito.verifyNoInteractions(chain, jwtUtil, userRepository);
+    }
+
+    @Test
     void accessTokenUsesCurrentDatabaseRoleAndTenant() throws Exception {
         User user = new User();
         user.setId(9L);

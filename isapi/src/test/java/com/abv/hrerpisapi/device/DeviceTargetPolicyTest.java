@@ -8,6 +8,13 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class DeviceTargetPolicyTest {
+    @Test void separatorsOnlyMustNotEnableTheLegacyRegistrationFallback() {
+        DeviceRepository repository = mock(DeviceRepository.class);
+        var policy = new DeviceTargetPolicy(repository, " , , ");
+        assertThatThrownBy(() -> policy.requireAllowed("192.168.1.10:80"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        verifyNoInteractions(repository);
+    }
     @Test void permitsOnlyExplicitTargetsAndExistingRegistrations() {
         DeviceRepository repository = mock(DeviceRepository.class);
         DeviceEntity device = new DeviceEntity(); device.setIp("192.168.1.10");

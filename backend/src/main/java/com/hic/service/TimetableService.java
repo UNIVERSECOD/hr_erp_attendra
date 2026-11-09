@@ -24,28 +24,23 @@ public class TimetableService {
     private final TimetableRepository timetableRepository;
 
     public List<Timetable> getAll() {
-        Long tenantId = TenantContext.getTenantId();
-        if (tenantId == null) {
-            return timetableRepository.findAll();
-        }
-        return timetableRepository.findByTenantId(tenantId);
+        return timetableRepository.findByTenantId(requireTenant());
     }
 
     public Timetable getById(Long id) {
+        Long tenantId = requireTenant();
         return timetableRepository.findById(id)
+                .filter(timetable -> tenantId.equals(timetable.getTenantId()))
                 .orElseThrow(() -> new ResourceNotFoundException("Timetable", id));
     }
 
     @Transactional
     public Timetable create(Timetable timetable) {
-        if (timetable.getTenantId() == null) {
-            Long tenantId = TenantContext.getTenantId();
-            if (tenantId != null) {
-                timetable.setTenantId(tenantId);
-            }
-        }
         validateTimetable(timetable);
+        timetable.setTenantId(requireTenant());
+        timetable.setId(null);
         applyDayRules(timetable, timetable.getDayRules(), true);
+        timetable.getDayRules().forEach(rule -> rule.setId(null));
         normalizeFlexibleShift(timetable);
         synchronizeLegacyFields(timetable);
         return timetableRepository.save(timetable);
@@ -79,10 +74,14 @@ public class TimetableService {
 
     @Transactional
     public void delete(Long id) {
-        if (!timetableRepository.existsById(id)) {
-            throw new ResourceNotFoundException("Timetable", id);
-        }
+        getById(id);
         timetableRepository.deleteById(id);
+    }
+
+    private Long requireTenant() {
+        Long tenantId = TenantContext.getTenantId();
+        if (tenantId == null) throw new BadRequestException("Şirkət müəyyən edilmədi");
+        return tenantId;
     }
 
     /**
