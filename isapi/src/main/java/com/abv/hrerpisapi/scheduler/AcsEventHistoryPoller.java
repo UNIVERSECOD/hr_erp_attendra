@@ -76,6 +76,7 @@ public class AcsEventHistoryPoller {
 
     /** Runs one immediate history synchronization and returns successfully ingested event count. */
     public int pollDevice(DeviceEntity device) throws IOException, InterruptedException {
+        if (device.isAnpr()) return 0;
         List<ParsedAcsEvent> events = fetchMissedEvents(device);
         log.info("HistoryPoller: device={} history returned {} event(s)", device.getId(), events.size());
 

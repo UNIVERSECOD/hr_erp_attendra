@@ -4,6 +4,8 @@ import com.abv.hrerpisapi.dao.entity.DeviceEntity;
 import com.abv.hrerpisapi.device.mapper.IsapiEventMapper;
 import com.abv.hrerpisapi.device.model.ParsedAcsEvent;
 import com.abv.hrerpisapi.service.AcsIngestService;
+import com.abv.hrerpisapi.service.AnprEventStore;
+import com.abv.hrerpisapi.service.DeviceCursorService;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.*;
@@ -28,12 +30,15 @@ public final class IsapiAlertStreamRunner implements Runnable {
     private static final int CURL_CONNECT_TIMEOUT_SECONDS = 5;
     private static final int CURL_PROCESS_EXIT_WAIT_MILLIS = 200;
     private static final int CURL_STDERR_TAIL_MAX_CHARS = 400;
+    private static final int MAX_PART_BYTES = 16 * 1024 * 1024;
     private static final Pattern XML_TAG_PATTERN_TEMPLATE =
             Pattern.compile("<%s(?:\\s[^>]*)?>(.*?)</%s>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     private final DeviceEntity device;
     private final AcsIngestService ingestService;
     private final IsapiEventMapper eventMapper;
+    private final AnprEventStore anprEvents;
+    private final DeviceCursorService cursorService;
     private final int disconnectBackoffBaseSeconds;
     private final int deployExceedMaxBackoffSeconds;
 
@@ -48,11 +53,15 @@ public final class IsapiAlertStreamRunner implements Runnable {
     public IsapiAlertStreamRunner(DeviceEntity device,
                                    AcsIngestService ingestService,
                                    IsapiEventMapper eventMapper,
+                                   AnprEventStore anprEvents,
+                                   DeviceCursorService cursorService,
                                    int disconnectBackoffBaseSeconds,
                                    int deployExceedMaxBackoffSeconds) {
         this.device = device;
         this.ingestService = ingestService;
         this.eventMapper = eventMapper;
+        this.anprEvents = anprEvents;
+        this.cursorService = cursorService;
         this.disconnectBackoffBaseSeconds = Math.max(1, disconnectBackoffBaseSeconds);
         this.deployExceedMaxBackoffSeconds = Math.max(1, deployExceedMaxBackoffSeconds);
     }
@@ -217,23 +226,43 @@ public final class IsapiAlertStreamRunner implements Runnable {
                 ensureNotInterrupted();
                 int contentLength = readHeadersAndGetContentLength(in);
                 if (contentLength <= 0) continue;
+                if (device.isAnpr() && contentLength > MAX_PART_BYTES) {
+                    throw new IOException("ANPR stream part exceeds size limit");
+                }
 
                 byte[] body = readFully(in, contentLength);
                 ensureNotInterrupted();
                 skipOptionalCrlf(in);
 
                 int first = firstNonWhitespaceByte(body);
+                if (device.isAnpr() && first == 0 && body.length >= 3
+                        && body[0] == (byte) 0xef && body[1] == (byte) 0xbb && body[2] == (byte) 0xbf) {
+                    body = java.util.Arrays.copyOfRange(body, 3, body.length);
+                    first = firstNonWhitespaceByte(body);
+                }
                 if (first < 0) continue;
                 byte b = body[first];
+                if (b != '<' && b != '{' && b != '[') continue;
                 String payload = new String(body, StandardCharsets.UTF_8).trim();
                 if (b == '<') {
                     ResponseStatusDetails details = parseResponseStatusXml(payload);
                     if (details != null) {
                         throw new AlertStreamResponseException(details);
                     }
+                    if (device.isAnpr()) {
+                        try {
+                            if (anprEvents.capture(device.getId(), payload)) {
+                                cursorService.markOnline(device.getId());
+                            }
+                        } catch (javax.xml.stream.XMLStreamException malformed) {
+                            log.warn("Invalid ANPR XML from bridge device {}", device.getId());
+                        } catch (org.springframework.dao.DataAccessException unavailable) {
+                            throw new IOException("Unable to persist ANPR event");
+                        }
+                    }
                     continue;
                 }
-                if (b != '{' && b != '[') continue;
+                if (device.isAnpr()) continue;
 
                 try {
                     handleJson(payload);
@@ -264,6 +293,7 @@ public final class IsapiAlertStreamRunner implements Runnable {
                 activeErrorStream = null;
             }
             cleanupProcess(p, raw, error);
+            if (device.isAnpr() && !isStopRequested()) cursorService.markOffline(device.getId());
         }
     }
 

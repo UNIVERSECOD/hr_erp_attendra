@@ -30,4 +30,7 @@ public class DeviceEntity {
 
     @Column(nullable = false)
     private boolean enabled = true;
+
+    @Column(nullable = false)
+    private boolean anpr;
 }

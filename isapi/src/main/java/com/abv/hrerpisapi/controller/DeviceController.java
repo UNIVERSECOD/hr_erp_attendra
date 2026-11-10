@@ -82,6 +82,7 @@ public class DeviceController {
         String previousUsername = device.getUsername();
         String previousPassword = device.getPassword();
         boolean wasEnabled = device.isEnabled();
+        boolean wasAnpr = device.isAnpr();
         applyUpsert(device, request, false);
         boolean connectionChanged = !Objects.equals(previousIp, device.getIp())
                 || !Objects.equals(previousUsername, device.getUsername())
@@ -92,7 +93,7 @@ public class DeviceController {
             deviceCursorService.markOnline(saved.getId());
         }
         if (saved.isEnabled()) {
-            if (wasEnabled && connectionChanged) {
+            if (wasEnabled && (connectionChanged || wasAnpr != saved.isAnpr())) {
                 deviceWorkerService.restartDevice(saved);
             } else {
                 deviceWorkerService.startDevice(saved);
@@ -224,6 +225,9 @@ public class DeviceController {
         if (request.enabled() != null) {
             device.setEnabled(request.enabled());
         }
+        if (request.anpr() != null) {
+            device.setAnpr(request.anpr());
+        }
 
         String password = trimToNull(request.password());
         if (create && password == null) {
@@ -270,7 +274,8 @@ public class DeviceController {
                 device.isEnabled(),
                 deviceWorkerService.isRunning(device.getId()),
                 device.isEnabled() && cursor != null && cursor.isOnline(),
-                cursorSyncTime(cursor));
+                cursorSyncTime(cursor),
+                device.isAnpr());
     }
 
     public record DeviceResponse(
@@ -281,7 +286,8 @@ public class DeviceController {
             boolean enabled,
             boolean running,
             boolean online,
-            OffsetDateTime lastSyncTime
+            OffsetDateTime lastSyncTime,
+            boolean anpr
     ) {
     }
 
@@ -290,8 +296,12 @@ public class DeviceController {
             String username,
             String password,
             String name,
-            Boolean enabled
+            Boolean enabled,
+            Boolean anpr
     ) {
+        public DeviceUpsertRequest(String ip, String username, String password, String name, Boolean enabled) {
+            this(ip, username, password, name, enabled, null);
+        }
     }
 
     public record DeviceEnabledRequest(boolean enabled) {
