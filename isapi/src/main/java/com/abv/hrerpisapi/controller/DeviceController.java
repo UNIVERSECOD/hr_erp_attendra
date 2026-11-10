@@ -64,6 +64,7 @@ public class DeviceController {
         DeviceEntity device = new DeviceEntity();
         targetPolicy.requireAllowed(request.ip());
         applyUpsert(device, request, true);
+        requireDistinctCameraEndpoint(device);
         requireOnline(device);
         DeviceEntity saved = deviceRepository.save(device);
         if (saved.isEnabled()) {
@@ -83,18 +84,23 @@ public class DeviceController {
         String previousUsername = device.getUsername();
         String previousPassword = device.getPassword();
         boolean wasEnabled = device.isEnabled();
-        boolean wasAnpr = device.isAnpr();
+        if (request.anpr() != null && request.anpr() != device.isAnpr()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Device type cannot be changed");
+        }
         applyUpsert(device, request, false);
         boolean connectionChanged = !Objects.equals(previousIp, device.getIp())
                 || !Objects.equals(previousUsername, device.getUsername())
                 || !Objects.equals(previousPassword, device.getPassword());
-        if (connectionChanged) requireOnline(device);
+        if (connectionChanged) {
+            requireDistinctCameraEndpoint(device);
+            requireOnline(device);
+        }
         DeviceEntity saved = deviceRepository.save(device);
         if (connectionChanged) {
             deviceCursorService.markOnline(saved.getId());
         }
         if (saved.isEnabled()) {
-            if (wasEnabled && (connectionChanged || wasAnpr != saved.isAnpr())) {
+            if (wasEnabled && connectionChanged) {
                 deviceWorkerService.restartDevice(saved);
             } else {
                 deviceWorkerService.startDevice(saved);
@@ -218,6 +224,22 @@ public class DeviceController {
                 ? "Cihaz giriş məlumatlarını qəbul etmədi"
                 : "Cihaza qoşulmaq mümkün olmadı və ya gözlənilən cihaz cavabı alınmadı";
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
+    }
+
+    private void requireDistinctCameraEndpoint(DeviceEntity device) {
+        String endpoint = com.abv.hrerpisapi.device.DeviceAddress.normalize(device.getIp());
+        for (DeviceEntity existing : deviceRepository.findAll()) {
+            if (Objects.equals(existing.getId(), device.getId()) || (!device.isAnpr() && !existing.isAnpr())) continue;
+            String previous;
+            try {
+                previous = com.abv.hrerpisapi.device.DeviceAddress.normalize(existing.getIp());
+            } catch (IllegalArgumentException invalidLegacyAddress) {
+                continue;
+            }
+            if (endpoint.equals(previous)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ANPR camera endpoint is already registered");
+            }
+        }
     }
 
     private void applyUpsert(DeviceEntity device, DeviceUpsertRequest request, boolean create) {

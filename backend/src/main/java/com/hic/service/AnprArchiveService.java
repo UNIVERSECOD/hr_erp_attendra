@@ -80,8 +80,9 @@ public class AnprArchiveService {
     }
 
     private List<Camera> cameras(long tenant, long area) {
-        var cameras = devices.findByTenantIdAndBranchId(tenant, area).stream().filter(DeviceConfig::isAnpr)
-                .sorted(Comparator.comparing(DeviceConfig::getDoorRole))
+        var cameras = devices.findByTenantIdAndBranchId(tenant, area).stream()
+                .filter(device -> device.isAnpr() && "ACTIVE".equalsIgnoreCase(device.getStatus()))
+                .sorted(Comparator.comparing(DeviceConfig::getDoorRole, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(device -> new Camera(device.getId(), bridgeId(device), device.getDoorRole())).toList();
         if (cameras.size() != 2 || !"ENTRY".equals(cameras.get(0).role()) || !"EXIT".equals(cameras.get(1).role())
                 || cameras.get(0).bridgeId() == cameras.get(1).bridgeId()) {

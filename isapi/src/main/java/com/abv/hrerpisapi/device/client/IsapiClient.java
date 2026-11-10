@@ -821,7 +821,8 @@ public class IsapiClient {
 
     public DeviceStatusCheckResult checkDeviceStatus(DeviceEntity device) {
         try {
-            HttpResponse<String> resp = clientFor(device).get("/ISAPI/System/deviceInfo?format=json");
+            HttpResponse<String> resp = clientFor(device).get(device.isAnpr()
+                    ? "/ISAPI/System/deviceInfo" : "/ISAPI/System/deviceInfo?format=json");
             return new DeviceStatusCheckResult(
                     resp.statusCode() == 200 && isDeviceInfo(resp.body()),
                     resp.statusCode(),
@@ -833,20 +834,21 @@ public class IsapiClient {
         }
     }
 
-    public List<AnprArchiveSearch.Capture> searchAnprArchive(DeviceEntity device, OffsetDateTime start,
-                                                            OffsetDateTime end) throws IOException, InterruptedException {
+    public int searchAnprArchive(DeviceEntity device, OffsetDateTime start, OffsetDateTime end,
+            java.util.function.Consumer<List<AnprArchiveSearch.Capture>> save) throws IOException, InterruptedException {
         var client = clientFor(device);
         try {
-            return AnprArchiveSearch.read(start, end, xml -> archiveResponse(client, "/ISAPI/ContentMgmt/search", xml));
+            return AnprArchiveSearch.readPages(start, end,
+                    xml -> archiveResponse(client, "/ISAPI/ContentMgmt/search", xml), false, save);
         } catch (AnprArchiveSearch.UnsupportedSearch unsupported) {
-            return AnprArchiveSearch.read(start, end,
-                    xml -> archiveResponse(client, "/ISAPI/Intelligent/vehicleRecognition/Search/channels/1", xml), true);
+            return AnprArchiveSearch.readPages(start, end,
+                    xml -> archiveResponse(client, "/ISAPI/Intelligent/vehicleRecognition/Search/channels/1", xml), true, save);
         }
     }
 
     private String archiveResponse(DigestHttpClient client, String path, String xml) throws IOException, InterruptedException {
         var response = client.post(path, "application/xml", xml);
-        if (response.statusCode() == 400 || response.statusCode() == 404 || response.statusCode() == 405
+        if (response.statusCode() == 404 || response.statusCode() == 405
                 || response.statusCode() == 501) throw new AnprArchiveSearch.UnsupportedSearch();
         if (response.statusCode() != 200) throw new IOException("ANPR archive search returned HTTP " + response.statusCode());
         return response.body();
@@ -952,7 +954,8 @@ public class IsapiClient {
         return new DigestHttpClient(
                 "http://" + device.getIp(),
                 device.getUsername(),
-                device.getPassword());
+                device.getPassword(),
+                device.isAnpr());
     }
 
     private List<String> buildFaceImageCandidatePaths(String faceUrl) {

@@ -278,8 +278,7 @@ export default function EmployeeDetailModal({
                   </div>
                 </div>
               </div>
-              {canManageVehicles && <EmployeeVehiclePanel key={employee.id} employeeId={employee.id}
-                terminated={employee.employmentStatus === 'TERMINATED'} />}
+              {canManageVehicles && <EmployeeVehiclePanel key={employee.id} employeeId={employee.id} readOnly />}
               <LeaveUsageTable employeeId={employee.id} />
             </div>
           </div>

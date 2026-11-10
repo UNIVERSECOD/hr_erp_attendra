@@ -1,10 +1,11 @@
 package com.hic.service;
 
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -14,10 +15,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 @Component
-@RequiredArgsConstructor
 public class AnprBridgeClient {
     private static final int PAGE_SIZE = 500;
-    private final RestTemplate restTemplate;
+    private static final int MAX_CAPTURES = 200_000;
+    private final RestTemplate archiveClient;
+    private final RestTemplate eventsClient;
+
+    public AnprBridgeClient(@Qualifier("anprRestTemplate") RestTemplate archiveClient,
+                           @Qualifier("anprEventsRestTemplate") RestTemplate eventsClient) {
+        this.archiveClient = archiveClient;
+        this.eventsClient = eventsClient;
+    }
 
     @Value("${isapi.base-url}")
     private String baseUrl;
@@ -35,7 +43,7 @@ public class AnprBridgeClient {
         var uri = UriComponentsBuilder.fromHttpUrl(baseUrl).pathSegment("api", "anpr", "archive")
                 .queryParam("deviceId", deviceId).queryParam("start", "{start}").queryParam("end", "{end}")
                 .encode().buildAndExpand(start.toString(), end.toString()).toUri();
-        ArchiveResult result = restTemplate.exchange(uri, HttpMethod.POST, scoped(deviceId), ArchiveResult.class).getBody();
+        ArchiveResult result = archiveClient.exchange(uri, HttpMethod.POST, scoped(deviceId), ArchiveResult.class).getBody();
         if (result == null || result.found() < 0 || result.added() < 0 || result.added() > result.found()) {
             throw new IllegalStateException("Invalid ANPR archive result");
         }
@@ -51,10 +59,17 @@ public class AnprBridgeClient {
                     .queryParam("deviceId", deviceId).queryParam("afterId", after)
                     .queryParam("limit", PAGE_SIZE).queryParam("start", "{start}").queryParam("end", "{end}")
                     .encode().buildAndExpand(start.toString(), end.toString()).toUri();
-            var batch = restTemplate.exchange(uri, HttpMethod.GET, scope, Capture[].class).getBody();
-            if (batch == null || batch.length == 0) return captures;
+            var batch = eventsClient.exchange(uri, HttpMethod.GET, scope, Capture[].class).getBody();
+            if (batch == null || batch.length > PAGE_SIZE) throw new IllegalStateException("Invalid ANPR capture page");
+            if (batch.length == 0) return captures;
+            if (captures.size() + batch.length > MAX_CAPTURES) {
+                throw new IllegalStateException("ANPR capture range exceeds processing limit");
+            }
             for (Capture capture : batch) {
-                if (capture.id() <= after) throw new IllegalStateException("ANPR bridge returned unordered capture IDs");
+                if (capture == null || capture.id() <= after || capture.capturedAt() == null
+                        || capture.capturedAt().isBefore(start) || capture.capturedAt().isAfter(end)) {
+                    throw new IllegalStateException("ANPR bridge returned invalid or unordered captures");
+                }
                 after = capture.id();
                 captures.add(capture);
             }
@@ -65,6 +80,7 @@ public class AnprBridgeClient {
     private static HttpEntity<Void> scoped(long deviceId) {
         var headers = new HttpHeaders();
         headers.set("X-Allowed-Device-Ids", Long.toString(deviceId));
+        headers.setAccept(List.of(MediaType.APPLICATION_JSON));
         return new HttpEntity<>(headers);
     }
 }

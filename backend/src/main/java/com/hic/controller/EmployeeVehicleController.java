@@ -3,12 +3,14 @@ package com.hic.controller;
 import com.hic.dto.ApiResponse;
 import com.hic.exception.BadRequestException;
 import com.hic.service.EmployeeVehicleService;
+import com.hic.service.AnprPlateTransferService;
 import com.hic.util.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.UUID;
 import java.time.LocalDate;
 
 @RestController
@@ -17,8 +19,24 @@ import java.time.LocalDate;
 @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
 public class EmployeeVehicleController {
     private final EmployeeVehicleService vehicles;
+    private final AnprPlateTransferService transfers;
 
     public record VehicleRequest(String plate, LocalDate effectiveFrom) {}
+    public record CameraRequest(long cameraId) {}
+    public record Confirmation(UUID token, boolean confirmed) {}
+
+    @PostMapping("/{vehicleId}/camera-transfer/preview")
+    public ApiResponse<AnprPlateTransferService.Preview> preview(@PathVariable long employeeId,
+            @PathVariable long vehicleId, @RequestBody CameraRequest request) {
+        return ApiResponse.success(transfers.preview(tenant(), employeeId, vehicleId, request.cameraId()));
+    }
+
+    @PostMapping("/{vehicleId}/camera-transfer/confirm")
+    public ApiResponse<Void> confirm(@PathVariable long employeeId, @PathVariable long vehicleId,
+                                     @RequestBody Confirmation request) {
+        transfers.confirm(tenant(), employeeId, vehicleId, request.token(), request.confirmed());
+        return ApiResponse.success(null);
+    }
 
     @GetMapping
     public ApiResponse<List<EmployeeVehicleService.Vehicle>> list(@PathVariable long employeeId) {

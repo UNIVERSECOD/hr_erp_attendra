@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.util.StringUtils;
@@ -19,14 +20,36 @@ import java.time.Duration;
 public class RestClientConfig {
 
     @Bean
+    @Primary
     public RestTemplate restTemplate(
             RestTemplateBuilder builder,
             @Value("${isapi.api-key:}") String isapiApiKey,
             @Value("${isapi.base-url}") String isapiBaseUrl) {
+        return bridgeClient(builder, isapiApiKey, isapiBaseUrl, null);
+    }
+
+    @Bean
+    public RestTemplate anprRestTemplate(RestTemplateBuilder builder,
+            @Value("${isapi.api-key:}") String isapiApiKey,
+            @Value("${isapi.base-url}") String isapiBaseUrl) {
+        return bridgeClient(builder, isapiApiKey, isapiBaseUrl, Duration.ofMinutes(5));
+    }
+
+    @Bean
+    public RestTemplate anprEventsRestTemplate(RestTemplateBuilder builder,
+            @Value("${isapi.api-key:}") String isapiApiKey,
+            @Value("${isapi.base-url}") String isapiBaseUrl) {
+        return bridgeClient(builder, isapiApiKey, isapiBaseUrl, Duration.ofSeconds(10));
+    }
+
+    private RestTemplate bridgeClient(RestTemplateBuilder builder, String isapiApiKey, String isapiBaseUrl,
+                                      Duration readTimeout) {
         URI bridge = URI.create(isapiBaseUrl);
-        RestTemplate restTemplate = builder.requestFactory(() -> new JdkClientHttpRequestFactory(
+        var factory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER)
-                        .connectTimeout(Duration.ofSeconds(10)).build())).build();
+                        .connectTimeout(Duration.ofSeconds(10)).build());
+        if (readTimeout != null) factory.setReadTimeout(readTimeout);
+        RestTemplate restTemplate = builder.requestFactory(() -> factory).build();
         List<ClientHttpRequestInterceptor> interceptors = new ArrayList<>(restTemplate.getInterceptors());
         interceptors.add((request, body, execution) -> {
             // The legacy terminal fallback shares this client. Never give a terminal the bridge key.

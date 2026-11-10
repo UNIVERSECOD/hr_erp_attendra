@@ -41,6 +41,7 @@ class AnprArchiveServiceTest {
         camera.setDeviceId(Long.toString(bridge));
         camera.setDoorRole(role);
         camera.setAnpr(true);
+        camera.setStatus("ACTIVE");
         return camera;
     }
 }

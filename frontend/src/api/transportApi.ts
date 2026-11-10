@@ -5,6 +5,17 @@ export interface VehiclePlate {
   plate: string
 }
 
+export interface CameraTransferPreview {
+  token: string
+  endpoint: string
+  cameraName: string
+  role: 'ENTRY' | 'EXIT'
+  plate: string
+  fullName: string
+  operation: 'add' | 'modify' | 'unchanged'
+  listType: 'allowList' | 'blockList'
+}
+
 export interface TransportPassage {
   id: number
   plate?: string
@@ -17,22 +28,6 @@ export interface TransportPassage {
   result: string
 }
 
-export interface AnprArchiveResult {
-  entryFound: number
-  exitFound: number
-  eligibleDays: number
-  recalculatedDays: number
-  unchangedDays: number
-  skipped: number
-}
-
-export interface AnprArchiveState {
-  id: string
-  status: 'RUNNING' | 'COMPLETE' | 'FAILED'
-  result?: AnprArchiveResult
-  error?: string
-}
-
 export const transportApi = {
   vehicles: (employeeId: number) =>
     client.get<{ data: VehiclePlate[] }>(`/employees/${employeeId}/vehicles`),
@@ -40,10 +35,11 @@ export const transportApi = {
     client.post<{ data: VehiclePlate }>(`/employees/${employeeId}/vehicles`, { plate, effectiveFrom }),
   retireVehicle: (employeeId: number, vehicleId: number) =>
     client.delete(`/employees/${employeeId}/vehicles/${vehicleId}`),
+  previewCameraTransfer: (employeeId: number, vehicleId: number, cameraId: number) =>
+    client.post<{ data: CameraTransferPreview }>(
+      `/employees/${employeeId}/vehicles/${vehicleId}/camera-transfer/preview`, { cameraId }),
+  confirmCameraTransfer: (employeeId: number, vehicleId: number, token: string) =>
+    client.post(`/employees/${employeeId}/vehicles/${vehicleId}/camera-transfer/confirm`, { token, confirmed: true }),
   report: (params: { from: string; to: string; areaId?: number; employee?: string; plate?: string; page: number }) =>
     client.get<{ data: { rows: TransportPassage[]; hasMore: boolean } }>('/transport-report', { params }),
-  applyArchive: (areaId: number, from: string, to: string) =>
-    client.post<{ data: AnprArchiveState }>('/transport-report/archive', { areaId, from, to }),
-  archiveStatus: (id: string, signal: AbortSignal) =>
-    client.get<{ data: AnprArchiveState }>(`/transport-report/archive/${id}`, { signal }),
 }

@@ -72,7 +72,15 @@ public class AnprAttendanceService {
             log.warn("Could not read ANPR captures from bridge device {}", device);
             return new CaptureCount(0, 0);
         }
-        return persistCamera(tenant, camera, device, periods, captures, null, null, changed);
+        if (captures.isEmpty()) return new CaptureCount(0, 0);
+        var existing = new java.util.HashSet<>(jdbc.queryForList("""
+                SELECT source_id FROM anpr_attendance_punches
+                WHERE tenant_id = ? AND bridge_device_id = ? AND method = 'ANPR'
+                  AND occurred_at BETWEEN ? AND ?
+                """, Long.class, tenant, device, AppTimeZone.toLocalDateTime(start), AppTimeZone.toLocalDateTime(end)));
+        var unseen = captures.stream().filter(capture -> !existing.contains(capture.id())).toList();
+        var result = persistCamera(tenant, camera, device, periods, unseen, null, null, changed);
+        return new CaptureCount(captures.size(), result.skipped());
     }
 
     CaptureCount persistCamera(long tenant, DeviceConfig camera, long device, List<AnprAreaConfiguration.Period> periods,

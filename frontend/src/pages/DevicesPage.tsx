@@ -41,6 +41,8 @@ export default function DevicesPage() {
   const [searchParams] = useSearchParams()
   const linkOpened = useRef(false)
   const { devices, loading, error, fetchDevices, syncDevice, createDevice, updateDevice, deleteDevice } = useDeviceStore()
+  const [cameraHealth, setCameraHealth] = useState<Record<number, boolean>>({})
+  const hasAnpr = devices.some(device => device.anpr)
   const [branches, setBranches] = useState<Branch[]>([])
   const [showModal, setShowModal] = useState(false)
   const [editingDevice, setEditingDevice] = useState<DeviceConfig | null>(null)
@@ -83,6 +85,31 @@ export default function DevicesPage() {
     return () => { if (tickRef.current) clearInterval(tickRef.current) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (!hasAnpr) return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const { data } = await deviceApi.getHealth()
+        if (active) setCameraHealth(data.data.available
+          ? Object.fromEntries(data.data.devices
+            .filter(device => device.anpr && typeof device.online === 'boolean')
+            .map(device => [device.id, device.online as boolean]))
+          : {})
+      } catch {
+        if (active) setCameraHealth({})
+      } finally {
+        pending = false
+      }
+    }
+    void refresh()
+    const timer = window.setInterval(() => { void refresh() }, 30_000)
+    return () => { active = false; window.clearInterval(timer) }
+  }, [hasAnpr])
 
   const loadDoors = async (branchId: number) => {
     try {
@@ -360,7 +387,9 @@ export default function DevicesPage() {
   }
 
   // Combine immediate bridge state with the last successful sync freshness.
-  const activeCount = devices.filter((d: DeviceConfig) => isDeviceOnline(d.status, d.lastSyncTime, d.online)).length
+  const activeCount = devices.filter(d => d.anpr
+    ? d.status === 'ACTIVE' && cameraHealth[d.id] === true
+    : isDeviceOnline(d.status, d.lastSyncTime, d.online)).length
   const inactiveCount = devices.length - activeCount
 
   return (
@@ -495,14 +524,16 @@ export default function DevicesPage() {
                   <div className="flex items-center gap-2 mb-0.5">
                     <p className="font-semibold text-gray-900 text-sm">{device.deviceName || device.deviceId}</p>
                     {(() => {
-                      const online = isDeviceOnline(device.status, device.lastSyncTime, device.online)
+                      const unknown = device.anpr && device.status === 'ACTIVE' && cameraHealth[device.id] === undefined
+                      const online = device.anpr ? device.status === 'ACTIVE' && cameraHealth[device.id] === true
+                        : isDeviceOnline(device.status, device.lastSyncTime, device.online)
                       return (
                         <span
                           className="px-2 py-0.5 rounded-full text-xs font-medium flex items-center gap-1"
-                          style={online
+                          style={unknown ? { background: '#f1f5f9', color: '#475569' } : online
                             ? { background: '#d1fae5', color: '#065f46' }
                             : { background: '#fee2e2', color: '#991b1b' }}
-                          title={online
+                          title={device.anpr ? 'Kameranın bağlantı vəziyyəti' : online
                             ? `Onlayn — son ${ONLINE_THRESHOLD_MINUTES} dəqiqə ərzində sinxronlaşdı`
                             : `Oflayn — son sinxron: ${relativeTime(device.lastSyncTime)}`}
                         >
@@ -514,7 +545,7 @@ export default function DevicesPage() {
                           ) : (
                             <span className="inline-block w-2 h-2 rounded-full bg-red-400"></span>
                           )}
-                          {online ? 'Onlayn' : 'Oflayn'}
+                          {unknown ? 'Məlum deyil' : online ? 'Onlayn' : 'Oflayn'}
                         </span>
                       )
                     })()}

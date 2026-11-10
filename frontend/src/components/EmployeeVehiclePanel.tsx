@@ -3,14 +3,16 @@ import { transportApi, type VehiclePlate } from '../api/transportApi'
 import { getApiErrorMessage } from '../utils/apiError'
 import { toast } from '../store/toastStore'
 import { todayInAppTimeZone } from '../utils/dateTime'
+import VehicleCameraTransferDialog from './VehicleCameraTransferDialog'
 
-export default function EmployeeVehiclePanel({ employeeId, terminated }: { employeeId: number; terminated: boolean }) {
+export default function EmployeeVehiclePanel({ employeeId, readOnly = false }: { employeeId: number; readOnly?: boolean }) {
   const [vehicles, setVehicles] = useState<VehiclePlate[]>([])
   const [plate, setPlate] = useState('')
   const [effectiveFrom, setEffectiveFrom] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [transfer, setTransfer] = useState<VehiclePlate>()
 
   useEffect(() => {
     let active = true
@@ -48,19 +50,26 @@ export default function EmployeeVehiclePanel({ employeeId, terminated }: { emplo
   }
 
   return <section className="rounded-3xl bg-white p-5">
-    <h3 className="mb-3 text-lg font-semibold text-[#1f2d6b]">Avtomobil nömrələri</h3>
+    <h3 className="mb-3 text-lg font-semibold text-[#1f2d6b]">{readOnly ? 'Avtomobil nömrələri' : 'Avtomobil məlumatları'}</h3>
+    {!readOnly && <p className="mb-3 text-sm text-slate-600">Nömrə təyinatı yalnız Attendra-da saxlanılır.</p>}
     {loading ? <p className="text-sm text-slate-600">Yüklənir...</p> : vehicles.length === 0
       ? <p className="text-sm text-slate-600">Aktiv nömrə təyin edilməyib.</p>
       : <ul className="mb-3 divide-y divide-slate-100">
         {vehicles.map(vehicle => <li key={vehicle.id} className="flex items-center justify-between gap-2 py-2">
           <span className="font-mono">{vehicle.plate}</span>
-          <button type="button" disabled={busy} onClick={() => void save(vehicle)}
+          {!readOnly && <div className="flex flex-wrap justify-end gap-1">
+            <button type="button" disabled={busy} onClick={() => setTransfer(vehicle)}
+              className="rounded-lg border border-violet-200 px-2 py-1 text-sm text-violet-800 hover:bg-violet-50 disabled:opacity-50">
+              Kameraya göndər
+            </button>
+            <button type="button" disabled={busy} onClick={() => void save(vehicle)}
             className="rounded-lg px-2 py-1 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50">
-            Təyinatı bitir
-          </button>
+              Təyinatı bitir
+            </button>
+          </div>}
         </li>)}
       </ul>}
-    {!terminated && <form className="mt-3 flex flex-wrap items-end gap-2"
+    {!readOnly && <form className="mt-3 flex flex-wrap items-end gap-2"
       onSubmit={event => { event.preventDefault(); void save() }}>
       <label className="flex-1 text-sm text-slate-700">Avtomobil nömrəsi
         <input value={plate} onChange={event => setPlate(event.target.value)} maxLength={32}
@@ -72,8 +81,10 @@ export default function EmployeeVehiclePanel({ employeeId, terminated }: { emplo
           className="mt-1 block rounded-lg border border-slate-300 px-3 py-2" />
       </label>
       <button type="submit" disabled={busy || loading}
-        className="rounded-lg bg-violet-700 px-4 py-2 text-sm text-white disabled:opacity-50">Əlavə et</button>
+        className="rounded-lg bg-violet-700 px-4 py-2 text-sm text-white disabled:opacity-50">Nömrəni saxla</button>
     </form>}
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
+    {transfer && <VehicleCameraTransferDialog employeeId={employeeId} vehicle={transfer}
+      onClose={() => setTransfer(undefined)} />}
   </section>
 }

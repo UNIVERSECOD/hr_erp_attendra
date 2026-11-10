@@ -24,6 +24,7 @@ public class AnprEventController {
     private final AnprEventStore events;
     private final DeviceRepository devices;
     private final IsapiClient client;
+    private final java.util.Set<Long> activeArchives = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public record ArchiveResult(int found, int added) {}
 
@@ -37,14 +38,21 @@ public class AnprEventController {
         }
         var camera = devices.findById(deviceId).filter(device -> device.isAnpr())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if (!activeArchives.add(deviceId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Camera archive search is already running");
+        }
         try {
-            var captures = client.searchAnprArchive(camera, start, end);
-            return new ArchiveResult(captures.size(), events.storeArchive(deviceId, captures));
+            var added = new java.util.concurrent.atomic.AtomicInteger();
+            int found = client.searchAnprArchive(camera, start, end,
+                    page -> added.addAndGet(events.storeArchive(deviceId, page)));
+            return new ArchiveResult(found, added.get());
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "ANPR archive read was interrupted");
         } catch (java.io.IOException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, ex.getMessage());
+        } finally {
+            activeArchives.remove(deviceId);
         }
     }
 

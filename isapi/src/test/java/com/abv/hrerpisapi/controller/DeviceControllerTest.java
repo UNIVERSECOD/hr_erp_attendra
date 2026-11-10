@@ -209,7 +209,8 @@ class DeviceControllerTest {
         assertThatThrownBy(() -> controller.create(new DeviceController.DeviceUpsertRequest(
                 "10.0.0.5", "admin", "test-only", "Terminal", true)))
                 .isInstanceOf(ResponseStatusException.class).hasMessageContaining("giriş məlumatlarını");
-        org.mockito.Mockito.verifyNoInteractions(deviceRepository, deviceWorkerService, deviceCursorService);
+        verify(deviceRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verifyNoInteractions(deviceWorkerService, deviceCursorService);
     }
 
     @Test

@@ -57,6 +57,25 @@ class AcsEventHistoryPollerTest {
     }
 
     @Test
+    void scheduledCameraHealthRecoversWithoutAnAnprEvent() {
+        var camera = new DeviceEntity();
+        camera.setId(3L);
+        camera.setAnpr(true);
+        when(deviceRepository.findByEnabledTrue()).thenReturn(List.of(camera));
+        when(isapiClient.checkDeviceStatus(camera)).thenReturn(
+                new IsapiClient.DeviceStatusCheckResult(false, -1, null),
+                new IsapiClient.DeviceStatusCheckResult(true, 200, null));
+
+        poller.poll();
+        poller.poll();
+
+        var order = org.mockito.Mockito.inOrder(deviceCursorService);
+        order.verify(deviceCursorService).markOffline(3L);
+        order.verify(deviceCursorService).markCameraReachable(3L);
+        org.mockito.Mockito.verifyNoInteractions(acsIngestService, cursorRepository);
+    }
+
+    @Test
     void resolveStartTime_clampsFutureCursorBeforeNow() {
         OffsetDateTime now = OffsetDateTime.parse("2026-09-21T07:10:00+04:00");
 

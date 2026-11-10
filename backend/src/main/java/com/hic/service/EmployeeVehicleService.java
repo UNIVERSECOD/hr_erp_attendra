@@ -60,6 +60,13 @@ public class EmployeeVehicleService {
                 RETURNING id, plate, valid_from
                 """, VEHICLE, tenant, employee, plate, start, effectiveFrom != null);
         if (inserted.isEmpty()) throw new BadRequestException("Bu nömrə artıq bir əməkdaşa təyin edilib.");
+        if (effectiveFrom != null) {
+            jdbc.update("""
+                    UPDATE anpr_archive_sync_progress
+                    SET next_day = LEAST(next_day, ?), next_attempt_at = ?, lease_id = NULL
+                    WHERE tenant_id = ? AND next_day >= ?
+                    """, effectiveFrom, AppTimeZone.nowOffset(), tenant, effectiveFrom);
+        }
         return inserted.get(0);
     }
 

@@ -28,7 +28,6 @@ public class DeviceWorkerService {
     private final AcsIngestService acsIngestService;
     private final IsapiEventMapper eventMapper;
     private final AnprEventStore anprEvents;
-    private final DeviceCursorService cursorService;
     private final com.abv.hrerpisapi.device.DeviceTargetPolicy targetPolicy;
 
     @Value("${isapi.alertStream.disconnectBackoffBaseSeconds:3}")
@@ -64,7 +63,6 @@ public class DeviceWorkerService {
                 acsIngestService,
                 eventMapper,
                 anprEvents,
-                cursorService,
                 disconnectBackoffBaseSeconds,
                 deployExceedMaxBackoffSeconds);
         Thread t = new Thread(runner, "alertStream-device-" + device.getId());

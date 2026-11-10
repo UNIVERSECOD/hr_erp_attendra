@@ -15,6 +15,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.Consumer;
 
 @Service
 @Slf4j
@@ -43,15 +44,30 @@ public class AnprArchiveJobs {
     private record Job(Scope scope, State state, Instant finished) {}
 
     public synchronized State start(long tenant, long area, LocalDate from, LocalDate to) {
-        var scope = new Scope(tenant, area, from, to);
+        return enqueue(new Scope(tenant, area, from, to), null);
+    }
+
+    public synchronized boolean startAutomatic(long tenant, long area, LocalDate from, LocalDate to,
+                                               Consumer<Boolean> finished) {
+        return enqueue(new Scope(tenant, area, from, to), finished) != null;
+    }
+
+    private State enqueue(Scope scope, Consumer<Boolean> finished) {
+        boolean automatic = finished != null;
         long running = 0;
         for (Job job : jobs.values()) {
             if (job.finished() != null) continue;
             running++;
-            if (job.scope().equals(scope)) return job.state();
-            if (job.scope().tenant() == tenant) throw new BadRequestException("Bu şirkət üçün arxiv sorğusu artıq icra olunur.");
+            if (job.scope().tenant() == scope.tenant() && job.scope().area() == scope.area()) {
+                if (automatic) return null;
+                if (job.scope().equals(scope)) return job.state();
+                throw new BadRequestException("Bu ərazi üçün arxiv sorğusu artıq icra olunur.");
+            }
         }
-        if (running >= MAX_RUNNING) throw new BadRequestException("Arxiv xidməti məşğuldur. Bir qədər sonra təkrar edin.");
+        if (running >= MAX_RUNNING) {
+            if (automatic) return null;
+            throw new BadRequestException("Arxiv xidməti məşğuldur. Bir qədər sonra təkrar edin.");
+        }
         if (jobs.size() >= MAX_RETAINED) jobs.values().removeIf(job -> job.finished() != null);
 
         UUID id = UUID.randomUUID();
@@ -60,9 +76,10 @@ public class AnprArchiveJobs {
         Long userId = TenantContext.getUserId();
         String username = TenantContext.getUsername();
         try {
-            executor.execute(() -> run(id, scope, userId, username));
+            executor.execute(() -> run(id, scope, userId, username, finished));
         } catch (RejectedExecutionException rejected) {
             jobs.remove(id);
+            if (automatic) return null;
             throw new BadRequestException("Arxiv sorğusu başlatmaq mümkün olmadı.");
         }
         return state;
@@ -74,7 +91,7 @@ public class AnprArchiveJobs {
         return job.state();
     }
 
-    private void run(UUID id, Scope scope, Long userId, String username) {
+    private void run(UUID id, Scope scope, Long userId, String username, Consumer<Boolean> finished) {
         TenantContext.setTenantId(scope.tenant());
         TenantContext.setUserId(userId);
         TenantContext.setUsername(username);
@@ -91,6 +108,14 @@ public class AnprArchiveJobs {
         }
         synchronized (this) {
             jobs.put(id, new Job(scope, state, Instant.now()));
+        }
+        if (finished != null) {
+            try {
+                finished.accept("COMPLETE".equals(state.status()));
+            } catch (RuntimeException ex) {
+                log.warn("Could not advance ANPR archive cursor for tenant {} area {}: {}",
+                        scope.tenant(), scope.area(), ex.getClass().getSimpleName());
+            }
         }
     }
 }
