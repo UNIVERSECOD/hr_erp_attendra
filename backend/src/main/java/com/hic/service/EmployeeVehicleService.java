@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
 
@@ -33,7 +34,7 @@ public class EmployeeVehicleService {
     }
 
     @Transactional
-    public Vehicle add(long tenant, long employee, String value) {
+    public Vehicle add(long tenant, long employee, String value, LocalDate effectiveFrom) {
         var person = employees.findByTenantIdAndId(tenant, employee)
                 .orElseThrow(() -> new ResourceNotFoundException("Əməkdaş", employee));
         if (person.getEmploymentStatus() == com.hic.model.Employee.EmploymentStatus.TERMINATED) {
@@ -42,11 +43,22 @@ public class EmployeeVehicleService {
         String plate = normalize(value);
         if (plate == null) throw new BadRequestException("Etibarlı avtomobil nömrəsi daxil edin.");
         lockAssignments(tenant);
+        LocalDateTime now = AppTimeZone.now();
+        LocalDateTime start = effectiveFrom == null ? now : effectiveFrom.atStartOfDay();
+        if (start.isAfter(now)) throw new BadRequestException("Qüvvəyə minmə tarixi gələcəkdə ola bilməz.");
+        if (effectiveFrom != null && Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM employee_vehicle_plates
+                WHERE tenant_id = ? AND plate = ? AND valid_until > ?)
+                """, Boolean.class, tenant, plate, start))) {
+            throw new BadRequestException("Seçilmiş tarix nömrənin əvvəlki təyinatı ilə üst-üstə düşür.");
+        }
         var inserted = jdbc.query("""
                 INSERT INTO employee_vehicle_plates (tenant_id, employee_id, plate, valid_from)
-                VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, plate) WHERE valid_until IS NULL DO NOTHING
+                VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, plate) WHERE valid_until IS NULL
+                DO UPDATE SET valid_from = LEAST(employee_vehicle_plates.valid_from, EXCLUDED.valid_from)
+                WHERE ? AND employee_vehicle_plates.employee_id = EXCLUDED.employee_id
                 RETURNING id, plate, valid_from
-                """, VEHICLE, tenant, employee, plate, AppTimeZone.now());
+                """, VEHICLE, tenant, employee, plate, start, effectiveFrom != null);
         if (inserted.isEmpty()) throw new BadRequestException("Bu nömrə artıq bir əməkdaşa təyin edilib.");
         return inserted.get(0);
     }

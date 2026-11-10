@@ -72,6 +72,13 @@ public class AnprAttendanceService {
             log.warn("Could not read ANPR captures from bridge device {}", device);
             return new CaptureCount(0, 0);
         }
+        return persistCamera(tenant, camera, device, periods, captures, null, null, changed);
+    }
+
+    CaptureCount persistCamera(long tenant, DeviceConfig camera, long device, List<AnprAreaConfiguration.Period> periods,
+                               List<AnprBridgeClient.Capture> captures, LocalDate archiveStart, LocalDate archiveEnd,
+                               Set<WorkDay> changed) {
+        boolean historical = archiveStart != null;
         int skipped = 0;
         for (var capture : captures) {
             if (capture.capturedAt() == null) {
@@ -79,7 +86,7 @@ public class AnprAttendanceService {
                 continue;
             }
             LocalDateTime time = AppTimeZone.toLocalDateTime(capture.capturedAt());
-            if (camera.getAttendanceRoleSince() != null && time.isBefore(camera.getAttendanceRoleSince())) {
+            if (!historical && camera.getAttendanceRoleSince() != null && time.isBefore(camera.getAttendanceRoleSince())) {
                 skipped++;
                 continue;
             }
@@ -88,14 +95,32 @@ public class AnprAttendanceService {
             Employee employee = employeeId == null ? null : employees.findByTenantIdAndId(tenant, employeeId).orElse(null);
             LocalDate workDate = employee == null ? time.toLocalDate()
                     : workDate(employee, time, camera.getDoorRole());
-            String rejection = rejection(periods, workDate, plate, capture.confidence(), employee);
+            if (historical && (workDate.isBefore(archiveStart) || workDate.isAfter(archiveEnd))) {
+                skipped++;
+                continue;
+            }
+            String rejection = rejection(periods, workDate, plate, capture.confidence(), employee,
+                    historical, capture.archived());
             if (rejection != null) skipped++;
             WorkDay day = rejection == null ? new WorkDay(camera.getBranchId(), employeeId, workDate) : null;
             boolean added = insert(tenant, camera.getBranchId(), employeeId, workDate, device, camera.getDeviceName(),
                     capture.id(), ANPR, camera.getDoorRole(), time, capture.plate(), capture.confidence(), rejection);
-            if (added && day != null) changed.add(day);
+            if (historical && day != null) {
+                restoreRejectedCamera(tenant, device, capture.id(), employeeId, workDate);
+                changed.add(day);
+            } else if (day != null && added) {
+                changed.add(day);
+            }
         }
         return new CaptureCount(captures.size(), skipped);
+    }
+
+    private void restoreRejectedCamera(long tenant, long device, long sourceId, long employee, LocalDate date) {
+        jdbc.update("""
+                UPDATE anpr_attendance_punches SET employee_id = ?, work_date = ?, rejection = NULL
+                WHERE tenant_id = ? AND bridge_device_id = ? AND source_id = ? AND method = 'ANPR'
+                    AND rejection IN ('BEFORE_ACTIVATION', 'OUTSIDE_ACTIVATION', 'UNASSIGNED_PLATE', 'LOW_CONFIDENCE')
+                """, employee, date, tenant, device, sourceId);
     }
 
     boolean captureTerminal(long tenant, Employee employee, Long area, List<AnprAreaConfiguration.Period> periods, String role,
@@ -113,10 +138,40 @@ public class AnprAttendanceService {
     }
 
     AttendanceLog project(long tenant, WorkDay day) {
+        return project(tenant, day, null);
+    }
+
+    AttendanceLog projectArchive(long tenant, WorkDay day) {
+        var legacy = logs.findArchiveLegacySessions(tenant, day.employee(), day.area(),
+                day.date().atStartOfDay(), day.date().plusDays(1).atStartOfDay());
+        if (legacy.size() > 1 || legacy.stream().anyMatch(log ->
+                log.getAreaSnapshotId() == null || Boolean.TRUE.equals(log.getManualOverride()))) return null;
+        AttendanceLog existing = legacy.isEmpty() ? null : legacy.get(0);
+        if (existing != null) {
+            preserveLegacyEndpoint(tenant, day, existing, true);
+            preserveLegacyEndpoint(tenant, day, existing, false);
+        }
+        return project(tenant, day, existing);
+    }
+
+    private void preserveLegacyEndpoint(long tenant, WorkDay day, AttendanceLog session, boolean entry) {
+        LocalDateTime time = entry ? session.getCheckInTime() : session.getCheckOutTime();
+        if (time == null) return;
+        String device = entry || session.getDoorId() == null ? session.getDeviceId()
+                : session.getDoorId().substring(session.getDoorId().lastIndexOf(':') + 1);
+        long bridgeId = device != null && device.matches("[0-9]{1,18}") ? Long.parseLong(device) : 0;
+        long source = -Math.multiplyExact(session.getId(), 2) - (entry ? 0 : 1);
+        insert(tenant, day.area(), day.employee(), day.date(), bridgeId, null, source,
+                terminalMethod(entry ? session.getEntryMethod() : session.getExitMethod()),
+                entry ? "ENTRY" : "EXIT", time, null, null, null);
+    }
+
+    private AttendanceLog project(long tenant, WorkDay day, AttendanceLog legacy) {
         Employee employee = employees.findByTenantIdAndId(tenant, day.employee()).orElse(null);
         if (employee == null) return null;
         var session = logs.findByTenantIdAndEmployeeIdAndAnprAreaIdAndAnprWorkDate(
                 tenant, day.employee(), day.area(), day.date()).orElse(null);
+        if (legacy != null && session != null) return null;
         if (session != null && Boolean.TRUE.equals(session.getManualOverride())) return null;
         var schedule = schedules.resolve(employee, day.date());
         LocalDateTime deadline = session != null && session.getAnprDeadline() != null ? session.getAnprDeadline()
@@ -129,6 +184,16 @@ public class AnprAttendanceService {
         if (selection.isEmpty()) return null;
         var entry = selection.get().entry();
         var exit = selection.get().exit();
+        if (legacy != null && legacy.getCheckOutTime() != null && exit == null) return null;
+        if (legacy != null) {
+            if (!entry.time().equals(legacy.getCheckInTime()) && logs.findByTenantIdAndEmployeeIdAndCheckInTime(
+                    tenant, day.employee(), entry.time()).isPresent()) return null;
+            session = legacy;
+            session.setAnprAreaId(day.area());
+            session.setAnprWorkDate(day.date());
+            session.setLastEntryTime(null);
+            session.setLastEntryMethod(null);
+        }
         if (session == null) {
             // Preserve an existing manual or legacy row that already owns the same timestamp.
             if (logs.findByTenantIdAndEmployeeIdAndCheckInTime(tenant, day.employee(), entry.time()).isPresent()) return null;
@@ -244,11 +309,13 @@ public class AnprAttendanceService {
     }
 
     private static String rejection(List<AnprAreaConfiguration.Period> periods, LocalDate date, String plate,
-                                    Integer confidence, Employee employee) {
-        if (!enabledOn(periods, date)) return "OUTSIDE_ACTIVATION";
+                                    Integer confidence, Employee employee, boolean historical, boolean archived) {
+        if (!historical && !enabledOn(periods, date)) return "OUTSIDE_ACTIVATION";
         if (plate == null) return "UNREADABLE_PLATE";
-        if (confidence == null || confidence < MIN_CONFIDENCE) return "LOW_CONFIDENCE";
-        if (employee == null || employee.getEmploymentStatus() == Employee.EmploymentStatus.TERMINATED) return "UNASSIGNED_PLATE";
+        if (confidence == null ? !(historical && archived) : confidence < MIN_CONFIDENCE) return "LOW_CONFIDENCE";
+        if (employee == null || (!historical && employee.getEmploymentStatus() == Employee.EmploymentStatus.TERMINATED)) {
+            return "UNASSIGNED_PLATE";
+        }
         return null;
     }
 

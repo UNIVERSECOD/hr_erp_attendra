@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Layout from '../components/Layout'
 import { branchApi } from '../api/branchApi'
-import { transportApi, type TransportPassage } from '../api/transportApi'
+import { transportApi, type AnprArchiveResult, type TransportPassage } from '../api/transportApi'
+import { useAuthStore } from '../store/authStore'
+import { toast } from '../store/toastStore'
 import { getApiErrorMessage } from '../utils/apiError'
 import { todayInAppTimeZone } from '../utils/dateTime'
 import type { Branch } from '../types'
@@ -30,6 +32,46 @@ export default function TransportReportPage() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [dateError, setDateError] = useState('')
+  const [importing, setImporting] = useState(false)
+  const [archive, setArchive] = useState<AnprArchiveResult | null>(null)
+  const [archiveError, setArchiveError] = useState('')
+  const archiveRequest = useRef<AbortController | null>(null)
+  const canReadArchive = useAuthStore(state => state.user?.userType === 'HEAD_OFFICE_HR')
+
+  useEffect(() => () => archiveRequest.current?.abort(), [])
+
+  const importArchive = async () => {
+    if (!filters.area || !filters.from || !filters.to || filters.from > filters.to) {
+      setArchiveError('Arxiv oxumaq üçün ərazi və etibarlı tarix aralığı seçin.')
+      return
+    }
+    if (!window.confirm(`${filters.from} – ${filters.to} aralığında iki kameranın arxivini oxuyub uyğun davamiyyəti yenidən hesablayırsınız?`)) return
+    setArchiveError('')
+    setArchive(null)
+    setImporting(true)
+    const controller = new AbortController()
+    archiveRequest.current = controller
+    try {
+      let state = (await transportApi.applyArchive(Number(filters.area), filters.from, filters.to)).data.data
+      while (state.status === 'RUNNING' && !controller.signal.aborted) {
+        await new Promise(resolve => window.setTimeout(resolve, 2000))
+        if (controller.signal.aborted) return
+        state = (await transportApi.archiveStatus(state.id, controller.signal)).data.data
+      }
+      if (controller.signal.aborted) return
+      if (state.status === 'FAILED' || !state.result) {
+        setArchiveError(state.error || 'ANPR arxivi oxunmadı.')
+        return
+      }
+      setArchive(state.result)
+      setQuery({ ...filters, page: 0 })
+      toast.success('ANPR arxiv sorğusu tamamlandı')
+    } catch (reason) {
+      if (!controller.signal.aborted) setArchiveError(getApiErrorMessage(reason, 'ANPR arxivi oxunmadı.'))
+    } finally {
+      if (!controller.signal.aborted) setImporting(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -97,6 +139,19 @@ export default function TransportReportPage() {
       </label>
       <button type="submit" className="self-end rounded-lg bg-violet-700 px-4 py-2 text-sm font-medium text-white">Axtar</button>
     </form>
+    {canReadArchive && <section className="space-y-2 rounded-2xl bg-white p-4">
+      <h2 className="font-semibold text-slate-800">Kamera arxivi</h2>
+      <p className="text-sm text-slate-600">Yuxarıdakı ərazi və tarix aralığı hər iki kameraya tətbiq olunur.</p>
+      <button type="button" disabled={importing} onClick={() => void importArchive()}
+        className="rounded-lg bg-violet-700 px-4 py-2 text-sm text-white disabled:opacity-50">
+        {importing ? 'Arxiv oxunur və hesablanır...' : 'Arxivi oxu və hesabla'}
+      </button>
+      {archiveError && <p role="alert" className="text-sm text-red-700">{archiveError}</p>}
+      {archive && <p role="status" className="text-sm text-slate-700">
+        Giriş arxivi: {archive.entryFound}. Çıxış arxivi: {archive.exitFound}. Yenidən hesablanan əməkdaş günləri: {archive.recalculatedDays}.
+        {' '}Dəyişməyən günlər: {archive.unchangedDays}. Hesaba alınmayan keçidlər: {archive.skipped}.
+      </p>}
+    </section>}
     <section className="overflow-x-auto rounded-2xl bg-white" aria-busy={loading}>
       {loadError && <p role="alert" className="p-4 text-sm text-red-700">{loadError}</p>}
       <table className="w-full text-left text-sm">

@@ -833,6 +833,25 @@ public class IsapiClient {
         }
     }
 
+    public List<AnprArchiveSearch.Capture> searchAnprArchive(DeviceEntity device, OffsetDateTime start,
+                                                            OffsetDateTime end) throws IOException, InterruptedException {
+        var client = clientFor(device);
+        try {
+            return AnprArchiveSearch.read(start, end, xml -> archiveResponse(client, "/ISAPI/ContentMgmt/search", xml));
+        } catch (AnprArchiveSearch.UnsupportedSearch unsupported) {
+            return AnprArchiveSearch.read(start, end,
+                    xml -> archiveResponse(client, "/ISAPI/Intelligent/vehicleRecognition/Search/channels/1", xml), true);
+        }
+    }
+
+    private String archiveResponse(DigestHttpClient client, String path, String xml) throws IOException, InterruptedException {
+        var response = client.post(path, "application/xml", xml);
+        if (response.statusCode() == 400 || response.statusCode() == 404 || response.statusCode() == 405
+                || response.statusCode() == 501) throw new AnprArchiveSearch.UnsupportedSearch();
+        if (response.statusCode() != 200) throw new IOException("ANPR archive search returned HTTP " + response.statusCode());
+        return response.body();
+    }
+
     // -----------------------------------------------------------------------
     // Private helpers
     // -----------------------------------------------------------------------

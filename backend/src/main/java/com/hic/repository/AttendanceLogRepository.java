@@ -38,6 +38,16 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
             @Param("start") java.time.LocalDate start, @Param("end") java.time.LocalDate end,
             @Param("nextMidnight") LocalDateTime nextMidnight);
 
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select a from AttendanceLog a where a.tenantId = :tenantId and a.employeeId = :employeeId
+                and a.anprAreaId is null and a.checkInTime >= :start and a.checkInTime < :end
+                and (a.areaSnapshotId is null or a.areaSnapshotId = :area)
+            order by a.id
+            """)
+    List<AttendanceLog> findArchiveLegacySessions(@Param("tenantId") Long tenantId, @Param("employeeId") Long employeeId,
+            @Param("area") Long area, @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
+
     // Tenant-aware methods
     java.util.Optional<AttendanceLog> findByTenantIdAndEmployeeIdAndCombinedAreaIdAndCombinedWorkDate(
             Long tenantId, Long employeeId, Long areaId, java.time.LocalDate workDate);

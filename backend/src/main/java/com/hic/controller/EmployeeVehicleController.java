@@ -9,6 +9,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/employees/{employeeId}/vehicles")
@@ -17,7 +18,7 @@ import java.util.List;
 public class EmployeeVehicleController {
     private final EmployeeVehicleService vehicles;
 
-    public record VehicleRequest(String plate) {}
+    public record VehicleRequest(String plate, LocalDate effectiveFrom) {}
 
     @GetMapping
     public ApiResponse<List<EmployeeVehicleService.Vehicle>> list(@PathVariable long employeeId) {
@@ -26,7 +27,7 @@ public class EmployeeVehicleController {
 
     @PostMapping
     public ApiResponse<EmployeeVehicleService.Vehicle> add(@PathVariable long employeeId, @RequestBody VehicleRequest request) {
-        return ApiResponse.success(vehicles.add(tenant(), employeeId, request.plate()));
+        return ApiResponse.success(vehicles.add(tenant(), employeeId, request.plate(), request.effectiveFrom()));
     }
 
     @DeleteMapping("/{vehicleId}")

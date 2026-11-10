@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react'
 import { transportApi, type VehiclePlate } from '../api/transportApi'
 import { getApiErrorMessage } from '../utils/apiError'
 import { toast } from '../store/toastStore'
+import { todayInAppTimeZone } from '../utils/dateTime'
 
 export default function EmployeeVehiclePanel({ employeeId, terminated }: { employeeId: number; terminated: boolean }) {
   const [vehicles, setVehicles] = useState<VehiclePlate[]>([])
   const [plate, setPlate] = useState('')
+  const [effectiveFrom, setEffectiveFrom] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -31,9 +33,11 @@ export default function EmployeeVehiclePanel({ employeeId, terminated }: { emplo
         await transportApi.retireVehicle(employeeId, vehicle.id)
         setVehicles(current => current.filter(item => item.id !== vehicle.id))
       } else {
-        const response = await transportApi.addVehicle(employeeId, plate)
+        const response = await transportApi.addVehicle(employeeId, plate, effectiveFrom || undefined)
         setPlate('')
-        setVehicles(current => [...current, response.data.data].sort((left, right) => left.plate.localeCompare(right.plate)))
+        setEffectiveFrom('')
+        setVehicles(current => [...current.filter(item => item.id !== response.data.data.id), response.data.data]
+          .sort((left, right) => left.plate.localeCompare(right.plate)))
       }
       toast.success(vehicle ? 'Nömrənin təyinatı bitirildi' : 'Nömrə təyin edildi')
     } catch (reason) {
@@ -61,6 +65,11 @@ export default function EmployeeVehiclePanel({ employeeId, terminated }: { emplo
       <label className="flex-1 text-sm text-slate-700">Avtomobil nömrəsi
         <input value={plate} onChange={event => setPlate(event.target.value)} maxLength={32}
           placeholder="10-AB-123" className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2 uppercase" />
+      </label>
+      <label className="text-sm text-slate-700">Təyinatın başlanğıcı
+        <input type="date" value={effectiveFrom} max={todayInAppTimeZone()}
+          onChange={event => setEffectiveFrom(event.target.value)}
+          className="mt-1 block rounded-lg border border-slate-300 px-3 py-2" />
       </label>
       <button type="submit" disabled={busy || loading}
         className="rounded-lg bg-violet-700 px-4 py-2 text-sm text-white disabled:opacity-50">Əlavə et</button>
