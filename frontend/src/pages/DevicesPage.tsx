@@ -23,6 +23,7 @@ interface DeviceFormData {
   password: string
   branchId: number | ''
   status: string
+  anpr: boolean
 }
 
 const defaultForm: DeviceFormData = {
@@ -33,6 +34,7 @@ const defaultForm: DeviceFormData = {
   password: '',
   branchId: '',
   status: 'ACTIVE',
+  anpr: false,
 }
 
 export default function DevicesPage() {
@@ -142,6 +144,7 @@ export default function DevicesPage() {
       password: '',
       branchId: device.branchId || '',
       status: device.status || 'ACTIVE',
+      anpr: device.anpr === true,
     })
     setSelectedDoorId(device.doorId ?? '')
     setDoorRole((device.doorRole as 'ENTRY' | 'EXIT' | 'BOTH') ?? '')
@@ -170,7 +173,9 @@ export default function DevicesPage() {
     if (form.devicePort !== '' && (!Number.isInteger(form.devicePort) || form.devicePort < 1 || form.devicePort > 65535)) errors.devicePort = 'Port 1–65535 aralığında olmalıdır.'
     if (!form.username.trim()) errors.username = 'İstifadəçi adı tələb olunur.'
     if (!editingDevice && !form.password.trim()) errors.password = 'Şifrə tələb olunur.'
-    if (form.branchId && selectedDoorId === 'new' && !newDoorName.trim()) {
+    if (form.anpr && !form.branchId) errors.branchId = 'ANPR kamera üçün ərazi seçin.'
+    if (form.anpr && doorRole !== 'ENTRY' && doorRole !== 'EXIT') errors.doorRole = 'Giriş və ya Çıxış rolunu seçin.'
+    if (!form.anpr && form.branchId && selectedDoorId === 'new' && !newDoorName.trim()) {
       errors.newDoorName = 'Qapı adı tələb olunur.'
     }
     setFieldErrors(errors)
@@ -184,6 +189,7 @@ export default function DevicesPage() {
         devicePort: form.devicePort ? Number(form.devicePort) : 80,
         // Area membership is saved through the local endpoint shared with the area panel.
         branchId: form.branchId ? Number(form.branchId) : undefined,
+        doorRole: form.anpr ? doorRole : undefined,
       }
       let deviceId = editingDevice?.id
       if (editingDevice) {
@@ -197,12 +203,12 @@ export default function DevicesPage() {
         if (deviceId) { setEditingDevice(created); setForm(current => ({ ...current, password: '' })) }
       }
 
-      if (deviceId) {
+      if (deviceId && !form.anpr) {
         await deviceApi.assignArea(deviceId, form.branchId ? Number(form.branchId) : null)
       }
 
       // Door and Role assignment
-      if (deviceId && form.branchId) {
+      if (deviceId && form.branchId && !form.anpr) {
         let doorId = selectedDoorId && selectedDoorId !== 'new' ? Number(selectedDoorId) : undefined;
         if (selectedDoorId === 'new') {
           const createDoorRes = await doorApi.create({
@@ -224,6 +230,7 @@ export default function DevicesPage() {
     } catch (e: unknown) {
       const message = getApiErrorMessage(e, 'Cihazı yadda saxlamaq alınmadı')
       if (/IP|port|ünvan/.test(message)) setFieldErrors({ deviceIp: message })
+      else if (form.anpr && /rol/.test(message)) setFieldErrors({ doorRole: message })
       else setFormError(message)
       toast.error('Cihaz saxlanılmadı', message)
     } finally {
@@ -511,6 +518,7 @@ export default function DevicesPage() {
                         </span>
                       )
                     })()}
+                    {device.anpr && <span className="rounded bg-violet-100 px-2 py-0.5 text-xs text-violet-800">ANPR kamera</span>}
                     {device.doorRole && (
                       <span
                         className="px-2 py-0.5 rounded-full text-xs font-medium"
@@ -562,17 +570,17 @@ export default function DevicesPage() {
                     </svg>
                     {syncingId === device.id ? 'Sinxronlaşdırılır...' : 'Sinxron'}
                   </button>}
-                  <button
+                  {!device.anpr && <button
                     onClick={() => openEmployeeAssignments(device)}
                     className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
                   >
                     Əməkdaşlar
-                  </button>
-                  {canReconcile && <button onClick={() => setReconciliationDevice(device)}
+                  </button>}
+                  {canReconcile && !device.anpr && <button onClick={() => setReconciliationDevice(device)}
                     className="px-3 py-1.5 text-xs font-medium text-purple-700 bg-purple-50 rounded-lg hover:bg-purple-100 transition-colors">
                     Əməkdaşları uyğunlaşdır
                   </button>}
-                  <button
+                  {!device.anpr && <button
                     onClick={() => handleEmployeeSync(device)}
                     disabled={employeeSyncingId === device.id}
                     className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 rounded-lg hover:bg-emerald-100 transition-colors disabled:opacity-50"
@@ -582,7 +590,7 @@ export default function DevicesPage() {
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v12m0 0l-4-4m4 4l4-4M5 20h14" />
                     </svg>
                     {employeeSyncingId === device.id ? 'Göndərilir...' : 'Əməkdaş sinxronu'}
-                  </button>
+                  </button>}
                   <button
                     hidden={!canReconcile}
                     onClick={() => openEdit(device)}
@@ -673,9 +681,19 @@ export default function DevicesPage() {
                 {fieldErrors.password && <p className="mt-1 text-xs text-red-600">{fieldErrors.password}</p>}
               </div>
               <div>
+                <label htmlFor="device-kind" className="block text-sm font-medium text-gray-700 mb-1">Cihaz növü</label>
+                <select id="device-kind" value={form.anpr ? 'ANPR' : 'TERMINAL'} disabled={!!editingDevice}
+                  onChange={e => { setForm({ ...form, anpr: e.target.value === 'ANPR' }); setDoorRole('') }}
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                  <option value="TERMINAL">Üz və giriş terminalı</option>
+                  <option value="ANPR">ANPR kamera</option>
+                </select>
+              </div>
+              <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Ərazi</label>
                 <select
                   value={form.branchId}
+                  disabled={form.anpr && !!editingDevice}
                   onChange={(e) => {
                     const branchId = e.target.value ? Number(e.target.value) : ''
                     setForm({ ...form, branchId })
@@ -694,8 +712,23 @@ export default function DevicesPage() {
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
                 </select>
+                {fieldErrors.branchId && <p className="mt-1 text-xs text-red-600">{fieldErrors.branchId}</p>}
               </div>
-              {form.branchId && (
+              {form.anpr && (
+                <div>
+                  <label htmlFor="anpr-role" className="block text-sm font-medium text-gray-700 mb-1">Kamera rolu</label>
+                  <select id="anpr-role" value={doorRole}
+                    onChange={e => setDoorRole(e.target.value as 'ENTRY' | 'EXIT' | '')}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                    <option value="">Rol seçin...</option>
+                    <option value="ENTRY">Giriş</option>
+                    <option value="EXIT">Çıxış</option>
+                  </select>
+                  {fieldErrors.doorRole && <p className="mt-1 text-xs text-red-600">{fieldErrors.doorRole}</p>}
+                  <p className="mt-2 text-xs text-gray-600">Eyni ərazidə hər iki rol qeydiyyatdan keçdikdən sonra davamiyyət növbəti gün başlayır.</p>
+                </div>
+              )}
+              {form.branchId && !form.anpr && (
                 <>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">Qapı</label>

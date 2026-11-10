@@ -95,6 +95,14 @@ public class AttendanceSessionManagementService {
         adjustment.setCorrectedBy(currentUsername());
         adjustmentRepository.save(adjustment);
 
+        if (!java.util.Objects.equals(session.getCheckInTime(), request.getCheckInTime())) {
+            session.setEntryMethod("MANUAL");
+            session.setAnprEntryId(null);
+        }
+        if (!java.util.Objects.equals(session.getCheckOutTime(), request.getCheckOutTime())) {
+            session.setExitMethod("MANUAL");
+            session.setAnprExitId(null);
+        }
         session.setCheckInTime(request.getCheckInTime());
         session.setCheckOutTime(request.getCheckOutTime());
         session.setManualOverride(true);

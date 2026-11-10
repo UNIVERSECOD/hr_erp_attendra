@@ -131,7 +131,8 @@ public class HikDeviceUserImportService {
         Branch branch = branchRepository.findById(branchId)
                 .orElseThrow(() -> new ResourceNotFoundException("Branch", branchId));
 
-        List<DeviceConfig> branchDevices = deviceConfigRepository.findByBranchId(branchId);
+        List<DeviceConfig> branchDevices = deviceConfigRepository.findByBranchId(branchId).stream()
+                .filter(device -> !device.isAnpr()).toList();
         if (branchDevices.isEmpty()) {
             throw new BadRequestException("No devices found for branch " + branchId);
         }

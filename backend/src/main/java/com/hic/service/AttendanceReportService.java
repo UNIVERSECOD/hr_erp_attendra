@@ -321,6 +321,8 @@ public class AttendanceReportService {
             dto.setWorkedMinutes(0);
         }
         dto.setVerificationMethod(normalizeVerificationMethod(log.getVerificationMethod()));
+        dto.setEntryMethod(entry.equals(log.getCheckInTime()) ? log.getEntryMethod() : log.getLastEntryMethod());
+        dto.setExitMethod(log.getExitMethod());
         dto.setShiftType(scheduleShiftType);
         dto.setStatus(attendanceSessionPolicy.effectiveStatus(employee, log));
         return dto;

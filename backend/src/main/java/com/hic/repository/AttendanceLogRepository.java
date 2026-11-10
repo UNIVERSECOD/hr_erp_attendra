@@ -4,6 +4,7 @@ import com.hic.model.AttendanceLog;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -16,7 +17,7 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
 
     // Include closed/manual rows as boundaries: never jump over one to close an older open row.
     @Query(value = "select * from attendance_logs where tenant_id = :tenantId and employee_id = :employeeId "
-            + "and check_in_time <= :time and combined_area_id is null "
+            + "and check_in_time <= :time and combined_area_id is null and anpr_area_id is null "
             + "order by check_in_time desc, id desc limit 1", nativeQuery = true)
     java.util.Optional<AttendanceLog> findDirectionalSessionAt(@Param("tenantId") Long tenantId,
             @Param("employeeId") Long employeeId, @Param("time") LocalDateTime time);
@@ -29,6 +30,10 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
 
     // Tenant-aware methods
     java.util.Optional<AttendanceLog> findByTenantIdAndEmployeeIdAndCombinedAreaIdAndCombinedWorkDate(
+            Long tenantId, Long employeeId, Long areaId, java.time.LocalDate workDate);
+
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    java.util.Optional<AttendanceLog> findByTenantIdAndEmployeeIdAndAnprAreaIdAndAnprWorkDate(
             Long tenantId, Long employeeId, Long areaId, java.time.LocalDate workDate);
 
     List<AttendanceLog> findByTenantIdAndCheckInTimeBetween(Long tenantId, LocalDateTime start, LocalDateTime end);
@@ -58,6 +63,7 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
 
     java.util.Optional<AttendanceLog> findByTenantIdAndEmployeeIdAndCheckInTime(Long tenantId, Long employeeId, LocalDateTime checkInTime);
     java.util.Optional<AttendanceLog> findByEmployeeIdAndCheckInTime(Long employeeId, LocalDateTime checkInTime);
+    @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     java.util.Optional<AttendanceLog> findByTenantIdAndId(Long tenantId, Long id);
     java.util.Optional<AttendanceLog> findByTenantIdAndEntryPunchId(Long tenantId, Long entryPunchId);
     boolean existsByTenantIdAndExitPunchId(Long tenantId, Long exitPunchId);

@@ -20,6 +20,8 @@ const toIsapiUpsertPayload = (data: DeviceWritePayload) => ({
   name: data.deviceName,
   enabled: data.status ? data.status === 'ACTIVE' : undefined,
   branchId: data.branchId,
+  anpr: data.anpr,
+  doorRole: data.anpr ? data.doorRole : undefined,
 })
 
 export const deviceApi = {

@@ -145,6 +145,8 @@ public class AttendanceOverviewService {
                 row.setPeriodEnd(daily.getDate());
                 row.setCheckInTime(daily.getCheckInTime());
                 row.setCheckOutTime(daily.getCheckOutTime());
+                row.setEntryMethod(daily.getEntryMethod());
+                row.setExitMethod(daily.getExitMethod());
                 row.setWorkedMinutes((int) Math.round(Optional.ofNullable(daily.getHoursWorked()).orElse(0.0) * 60));
                 row.setOvertimeMinutes(overtime(daily, schedule, dayLogs));
                 row.setLateMinutes(zero(daily.getLateMinutes()));

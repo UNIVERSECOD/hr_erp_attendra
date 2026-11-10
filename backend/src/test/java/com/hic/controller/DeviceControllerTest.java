@@ -46,6 +46,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class DeviceControllerTest {
     @MockBean
     private com.hic.service.DeviceTargetPolicy targetPolicy;
+    @MockBean
+    private com.hic.service.AnprAreaConfiguration anprAreas;
 
 
     @org.junit.jupiter.api.BeforeEach
@@ -122,7 +124,7 @@ class DeviceControllerTest {
     private DeviceSyncDTO.DeviceConfigDTO deviceConfigDto() {
         return new DeviceSyncDTO.DeviceConfigDTO(
                 1L, "10", "Front Door", "10.0.0.1", 80, "admin", null, null, null, null,
-                "ACTIVE", true, LocalDateTime.of(2026, 9, 23, 10, 30));
+                "ACTIVE", true, LocalDateTime.of(2026, 9, 23, 10, 30), false);
     }
 
     @Test

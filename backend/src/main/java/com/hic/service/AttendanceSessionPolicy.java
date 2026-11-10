@@ -42,6 +42,9 @@ public class AttendanceSessionPolicy {
         }
         LocalDate workDate = checkIn.toLocalDate();
         AttendanceScheduleResolver.DaySchedule schedule = scheduleResolver.resolve(employee, workDate);
+        if (session.getAnprWorkDate() != null && !AnprAttendanceService.overnight(schedule)) {
+            return !now.isBefore(session.getAnprWorkDate().plusDays(1).atStartOfDay());
+        }
         return isExpired(checkIn, schedule, now);
     }
 

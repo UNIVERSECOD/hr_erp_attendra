@@ -65,6 +65,7 @@ export const az = {
     navAttendance: 'Əməkdaş davamiyyəti',
     navOpenSessions: 'Açıq sessiyalar',
     navReports: 'Davamiyyət hesabatları',
+    navTransportReport: 'Nəqliyyat hesabatı',
     navTabel: 'Tabel',
     navWorkSchedule: 'İş qrafiki',
     navPermissions: 'İcazə / Məzuniyyət',

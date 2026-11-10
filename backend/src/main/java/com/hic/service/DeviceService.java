@@ -59,6 +59,7 @@ public class DeviceService {
                 DeviceConfig existing = deviceConfigRepository.findByDeviceId(isapiDevice.getDeviceId()).orElse(null);
                 
                 if (existing == null) {
+                    if (Boolean.TRUE.equals(isapiDevice.getAnpr())) continue;
                     DeviceConfig newDevice = new DeviceConfig();
                     newDevice.setDeviceId(isapiDevice.getDeviceId());
                     newDevice.setDeviceName(isapiDevice.getDeviceName());
@@ -107,6 +108,9 @@ public class DeviceService {
             throw new BadRequestException("Device does not belong to your tenant");
         }
         String role = dto.getRole() != null ? dto.getRole().trim().toUpperCase() : null;
+        if (device.isAnpr()) {
+            throw new BadRequestException("Kameranın rolunu cihaz ayarlarından dəyişin.");
+        }
         if (role != null && !"ENTRY".equals(role) && !"EXIT".equals(role) && !"BOTH".equals(role)) {
             throw new BadRequestException("Rol Giriş, Çıxış və ya Giriş və çıxış olmalıdır.");
         }
@@ -157,6 +161,7 @@ public class DeviceService {
         dto.setBranchId(device.getBranchId());
         dto.setDoorId(device.getDoorId());
         dto.setDoorRole(device.getDoorRole());
+        dto.setAnpr(device.isAnpr());
         dto.setStatus(device.getStatus());
         dto.setOnline(device.isOnline());
         dto.setLastSyncTime(device.getLastSyncTime());

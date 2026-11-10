@@ -45,7 +45,7 @@ class AttendancePunchSelectionTest {
 
     @Test
     void eitherMethodCanCompleteASessionAlone() {
-        for (var method : AttendancePunchSelection.Method.values()) {
+        for (var method : List.of(FACE, ANPR)) {
             var first = punch(1, "2026-11-10T20:55", method, ENTRY);
             var last = punch(2, "2026-11-11T06:17", method, EXIT);
             assertThat(AttendancePunchSelection.select(List.of(first, last), true).orElseThrow().exit()).isEqualTo(last);

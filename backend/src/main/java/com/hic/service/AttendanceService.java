@@ -215,6 +215,8 @@ public class AttendanceService {
             row.setDate(currentDate);
             row.setCheckInTime(toOffsetDateTime(firstCheckIn));
             row.setCheckOutTime(toOffsetDateTime(lastCheckOut));
+            row.setEntryMethod(endpointMethod(logs, firstCheckIn, true));
+            row.setExitMethod(endpointMethod(logs, lastCheckOut, false));
             row.setHoursWorked(hoursWorked);
             row.setLateMinutes(lateMinutes);
             row.setEarlyLeaveMinutes(earlyLeaveMinutes);
@@ -229,6 +231,14 @@ public class AttendanceService {
         }
 
         return rows;
+    }
+
+    private static String endpointMethod(List<AttendanceLog> logs, LocalDateTime time, boolean entry) {
+        if (time == null) return null;
+        return logs.stream()
+                .filter(log -> time.equals(entry ? log.getCheckInTime() : log.getCheckOutTime()))
+                .map(log -> entry ? log.getEntryMethod() : log.getExitMethod())
+                .filter(java.util.Objects::nonNull).findFirst().orElse(null);
     }
 
     public EmployeeAttendanceSummaryDTO getEmployeeAttendanceSummary(Long employeeId, LocalDate start, LocalDate end) {

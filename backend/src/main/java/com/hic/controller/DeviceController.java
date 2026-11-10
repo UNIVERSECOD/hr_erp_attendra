@@ -9,6 +9,7 @@ import com.hic.exception.ResourceNotFoundException;
 import com.hic.model.DeviceConfig;
 import com.hic.repository.DeviceConfigRepository;
 import com.hic.service.DeviceService;
+import com.hic.service.AnprAreaConfiguration;
 import com.hic.service.DeviceSyncService;
 import com.hic.service.DoorAttendanceSyncService;
 import com.hic.service.HikDeviceUserImportService;
@@ -17,6 +18,7 @@ import com.hic.util.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
@@ -36,6 +38,7 @@ public class DeviceController {
     private final EncryptionUtil encryptionUtil;
     private final com.hic.repository.BranchRepository branchRepository;
     private final com.hic.service.DeviceTargetPolicy targetPolicy;
+    private final AnprAreaConfiguration anprAreas;
 
     @GetMapping
     public ResponseEntity<ApiResponse<List<DeviceSyncDTO.DeviceConfigDTO>>> getAll() {
@@ -62,26 +65,41 @@ public class DeviceController {
     }
 
     @PostMapping
+    @Transactional
     @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> create(
             @RequestBody DeviceSyncDTO.DeviceUpsertRequest req) {
         DeviceSyncDTO.DeviceConfigDTO dto = toConfigDTO(req);
+        String role = Boolean.TRUE.equals(req.getAnpr())
+                ? anprAreas.validate(TenantContext.getTenantId(), req.getBranchId(), req.getDoorRole(), req.getIp(), null) : null;
         DeviceSyncDTO.DeviceConfigDTO isapiResult = deviceSyncService.createDevice(dto);
-        DeviceConfig backendDevice = upsertBackendDevice(isapiResult, req.getBranchId(), req.getPassword());
+        DeviceConfig backendDevice = upsertBackendDevice(isapiResult, req.getBranchId(), req.getPassword(), role);
+        if (backendDevice.isAnpr()) anprAreas.activatePair(backendDevice);
         return ResponseEntity.ok(ApiResponse.success(deviceService.getById(backendDevice.getId())));
     }
 
     @PutMapping("/{id}")
+    @Transactional
     @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> update(
             @PathVariable Long id,
             @RequestBody DeviceSyncDTO.DeviceUpsertRequest req) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
+        if (req.getAnpr() != null && req.getAnpr() != backendDevice.isAnpr()) {
+            throw new BadRequestException("Cihaz növü qeydiyyatdan sonra dəyişdirilə bilməz.");
+        }
         if (req.getBranchId() == null) req.setBranchId(backendDevice.getBranchId());
         DeviceSyncDTO.DeviceConfigDTO dto = toConfigDTO(req);
+        String role = backendDevice.isAnpr() ? anprAreas.validate(backendDevice.getTenantId(),
+                req.getBranchId(), req.getDoorRole(), req.getIp(), backendDevice) : null;
         DeviceSyncDTO.DeviceConfigDTO isapiResult = deviceSyncService.updateDevice(
                 toIsapiId(backendDevice.getDeviceId()), dto);
         updateBackendDevice(backendDevice, isapiResult, req.getBranchId(), req.getPassword());
+        if (role != null && !role.equals(backendDevice.getDoorRole())) {
+            backendDevice.setDoorRole(role);
+            backendDevice.setAttendanceRoleSince(com.hic.util.AppTimeZone.now());
+        }
+        if (backendDevice.isAnpr()) anprAreas.activatePair(backendDevice);
         return ResponseEntity.ok(ApiResponse.success(deviceService.getById(id)));
     }
 
@@ -185,6 +203,7 @@ public class DeviceController {
         dto.setUsername(req.getUsername());
         dto.setPassword(req.getPassword());
         dto.setDeviceName(req.getName());
+        dto.setAnpr(req.getAnpr());
         if (req.getEnabled() != null) {
             dto.setStatus(req.getEnabled() ? "ACTIVE" : "INACTIVE");
         }
@@ -194,8 +213,18 @@ public class DeviceController {
     private DeviceConfig upsertBackendDevice(
             DeviceSyncDTO.DeviceConfigDTO isapiResult,
             Long branchId,
-            String password) {
+            String password,
+            String anprRole) {
         DeviceConfig device = deviceConfigRepository.findByDeviceId(isapiResult.getDeviceId()).orElse(new DeviceConfig());
+        if (anprRole != null) {
+            if (!Boolean.TRUE.equals(isapiResult.getAnpr())) {
+                throw new BadRequestException("ISAPI xidməti ANPR kamera rejimini təsdiqləmədi.");
+            }
+            if (device.getId() != null) throw new BadRequestException("Bu kamera artıq qeydiyyatdadır.");
+            device.setAnpr(true);
+            device.setDoorRole(anprRole);
+            device.setAttendanceRoleSince(com.hic.util.AppTimeZone.now());
+        }
         device.setDeviceId(isapiResult.getDeviceId());
         device.setDeviceName(isapiResult.getDeviceName());
         device.setDeviceIp(isapiResult.getDeviceIp());

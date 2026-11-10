@@ -121,6 +121,7 @@ public class DeviceSyncService {
     private DeviceSyncDTO.DeviceConfigDTO toConfigDTO(DeviceSyncDTO.IsapiDeviceResponse response) {
         log.info("ActionLog.toConfigDTO.start");
         DeviceSyncDTO.DeviceConfigDTO dto = new DeviceSyncDTO.DeviceConfigDTO();
+        dto.setAnpr(response.getAnpr());
         dto.setId(response.getId());
         dto.setDeviceId(String.valueOf(response.getId()));
         dto.setDeviceName(response.getName());
@@ -147,6 +148,7 @@ public class DeviceSyncService {
     private DeviceSyncDTO.IsapiDeviceUpsertRequest toIsapiUpsertRequest(DeviceSyncDTO.DeviceConfigDTO dto) {
         log.info("ActionLog.toIsapiUpsertRequest.start");
         DeviceSyncDTO.IsapiDeviceUpsertRequest request = new DeviceSyncDTO.IsapiDeviceUpsertRequest();
+        request.setAnpr(dto.getAnpr());
         request.setIp(dto.getDeviceIp());
         request.setUsername(dto.getUsername());
         request.setPassword(StringUtils.hasText(dto.getPassword()) ? dto.getPassword() : null);

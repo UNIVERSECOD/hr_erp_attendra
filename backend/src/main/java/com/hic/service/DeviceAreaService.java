@@ -29,6 +29,7 @@ public class DeviceAreaService {
         if (branchId != null) branches.findByIdAndTenantId(branchId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Ərazi", branchId));
         if (java.util.Objects.equals(device.getBranchId(), branchId)) return;
+        if (device.isAnpr()) throw new BadRequestException("ANPR kameranın ərazisini dəyişmək üçün onu yenidən qeydiyyatdan keçirin.");
         targetPolicy.requireAllowed(device.getDeviceIp(), branchId);
         if ("BOTH".equals(device.getDoorRole())) {
             device.setAttendanceRoleSince(com.hic.util.AppTimeZone.now());

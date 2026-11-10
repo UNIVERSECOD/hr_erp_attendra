@@ -7,7 +7,7 @@ import java.util.Optional;
 
 /** Chooses the attendance endpoints from the punches already assigned to one work window. */
 public final class AttendancePunchSelection {
-    public enum Method { FACE, ANPR }
+    public enum Method { FACE, ANPR, CARD, ACCESS }
 
     public enum Direction { ENTRY, EXIT }
 
