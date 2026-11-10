@@ -47,6 +47,7 @@ class AnprAttendanceServiceTest {
         assertThat(result.getCheckOutTime()).isEqualTo("2026-11-10T18:15");
         assertThat(result.getEntryMethod()).isEqualTo("FACE");
         assertThat(result.getExitMethod()).isEqualTo("ANPR");
+        assertThat(AttendanceSessionPolicy.calendarDayDeadline(result)).isEqualTo("2026-11-11T00:00");
         assertThat(result.getAnprExitId()).isEqualTo(4);
     }
 
@@ -64,6 +65,61 @@ class AnprAttendanceServiceTest {
     }
 
     @Test
+    void combinedTerminalKeepsDaytimeEntryAndExitWhenMethodsDiffer() throws Exception {
+        employeeWithSchedule("STANDARD", 9, 18);
+        sourceRows(new Source(1, 101, "2026-11-10T08:45", "FACE", "BOTH"),
+                new Source(2, 101, "2026-11-10T18:12", "CARD", "BOTH"));
+        var result = service.project(1L, new AnprAttendanceService.WorkDay(7, 11, DAY));
+        assertThat(result.getEntryMethod()).isEqualTo("FACE");
+        assertThat(result.getExitMethod()).isEqualTo("CARD");
+        assertThat(result.getCheckOutTime()).isEqualTo("2026-11-10T18:12");
+    }
+
+    @Test
+    void overnightCutoffMatchesSessionExpiryAndRejectsBoundaryExit() throws Exception {
+        var employee = employeeWithSchedule("NIGHT", 21, 6);
+        var cutoff = DAY.plusDays(1).atTime(12, 0);
+        assertThat(service.workDate(employee, cutoff.minusSeconds(1), "EXIT")).isEqualTo(DAY);
+        assertThat(service.workDate(employee, cutoff, "EXIT")).isEqualTo(DAY.plusDays(1));
+        sourceRows(new Source(1, 101, "2026-11-10T20:50", "FACE", "BOTH"),
+                new Source(2, 101, "2026-11-11T12:00", "FACE", "BOTH"));
+        var result = service.project(1L, new AnprAttendanceService.WorkDay(7, 11, DAY));
+        var policy = new AttendanceSessionPolicy(schedules);
+        assertThat(result.getAnprDeadline()).isEqualTo(cutoff);
+        assertThat(result.getCheckOutTime()).isNull();
+        assertThat(policy.isExpired(employee, result, cutoff.minusSeconds(1))).isFalse();
+        assertThat(policy.isExpired(employee, result, cutoff)).isTrue();
+    }
+
+    @Test
+    void directionalEntryAfterMidnightKeepsActualTimeOnPreviousNightShift() throws Exception {
+        var employee = employeeWithSchedule("NIGHT", 21, 6);
+        var arrival = DAY.plusDays(1).atTime(0, 10);
+        assertThat(service.workDate(employee, arrival, "ENTRY")).isEqualTo(DAY);
+        assertThat(service.workDate(employee, DAY.plusDays(1).atTime(6, 0), "ENTRY")).isEqualTo(DAY.plusDays(1));
+        sourceRows(new Source(1, 102, "2026-11-11T00:10", "ANPR", "ENTRY"),
+                new Source(2, 104, "2026-11-11T06:00", "ANPR", "EXIT"));
+        var result = service.project(1L, new AnprAttendanceService.WorkDay(7, 11, DAY));
+        assertThat(result.getCheckInTime()).isEqualTo(arrival);
+        assertThat(AttendanceDayAllocation.affectedDates(result, "NIGHT")).containsExactly(DAY);
+        assertThat(AttendanceDayAllocation.forDay(List.of(result), DAY.plusDays(1), day -> "NIGHT")).isEmpty();
+        var inference = new AttendanceInferenceService().inferDay(List.of(result), DAY);
+        assertThat(inference.firstEntry()).isEqualTo(arrival);
+        assertThat(inference.workedMinutes()).isEqualTo(350);
+    }
+
+    @Test
+    void terminalUsesLegacyRoutingDuringGapBetweenCameraPeriods() {
+        var employee = employeeWithSchedule("STANDARD", 9, 18);
+        var periods = List.of(new AnprAreaConfiguration.Period(DAY.minusDays(2), DAY),
+                new AnprAreaConfiguration.Period(DAY.plusDays(1), null));
+        var punch = new com.hic.dto.AttendanceLogSyncDTO.AttendanceLogEntryDTO(1L, 101L, "fixture",
+                OffsetDateTime.parse("2026-11-10T09:00:00+04:00"), null);
+        assertThat(service.captureTerminal(1, employee, 7L, periods, "ENTRY", punch, new HashSet<>())).isFalse();
+        verifyNoInteractions(jdbc);
+    }
+
+    @Test
     void captureResolvesPlateAtEventTimeAndDoesNotReprojectDuplicate() {
         var employee = employeeWithSchedule("STANDARD", 9, 18);
         var camera = new DeviceConfig();
@@ -77,10 +133,11 @@ class AnprAttendanceServiceTest {
                 eq(8L), eq("ANPR"), eq("ENTRY"), eq(time.toLocalDateTime()), eq("10-AB-123"), eq(98), isNull()))
                 .thenReturn(1, 0);
         var changed = new HashSet<AnprAttendanceService.WorkDay>();
-        service.captureCamera(1, camera, 102, DAY, time.minusHours(1), time.plusHours(1), changed);
+        var periods = List.of(new AnprAreaConfiguration.Period(DAY, null));
+        service.captureCamera(1, camera, 102, periods, time.minusHours(1), time.plusHours(1), changed);
         assertThat(changed).containsExactly(new AnprAttendanceService.WorkDay(7, 11, DAY));
         changed.clear();
-        service.captureCamera(1, camera, 102, DAY, time.minusHours(1), time.plusHours(1), changed);
+        service.captureCamera(1, camera, 102, periods, time.minusHours(1), time.plusHours(1), changed);
         assertThat(changed).isEmpty();
     }
 

@@ -104,15 +104,18 @@ public class DeviceController {
     }
 
     @DeleteMapping("/{id}")
+    @Transactional
     @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
+        if (backendDevice.isAnpr()) anprAreas.lockTenant(backendDevice.getTenantId());
         try {
             deviceSyncService.deleteDevice(toIsapiId(backendDevice.getDeviceId()));
         } catch (Exception e) {
             // ISAPI delete may fail if device already removed there; still remove backend record
         }
         deviceConfigRepository.deleteById(id);
+        if (backendDevice.isAnpr()) anprAreas.deactivateIfLastCamera(backendDevice);
         return ResponseEntity.ok(ApiResponse.success(null));
     }
 

@@ -5,6 +5,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -27,6 +28,15 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
             + "and a.checkInTime < :start and a.checkOutTime > :start")
     List<AttendanceLog> findClosedCarryIn(@Param("tenantId") Long tenantId,
             @Param("employeeId") Long employeeId, @Param("start") LocalDateTime start);
+
+    @Query("""
+            select a from AttendanceLog a where a.tenantId = :tenantId
+                and (:employeeId is null or a.employeeId = :employeeId)
+                and a.anprWorkDate between :start and :end and a.checkInTime >= :nextMidnight
+            """)
+    List<AttendanceLog> findManagedLateEntries(@Param("tenantId") Long tenantId, @Param("employeeId") Long employeeId,
+            @Param("start") java.time.LocalDate start, @Param("end") java.time.LocalDate end,
+            @Param("nextMidnight") LocalDateTime nextMidnight);
 
     // Tenant-aware methods
     java.util.Optional<AttendanceLog> findByTenantIdAndEmployeeIdAndCombinedAreaIdAndCombinedWorkDate(
@@ -65,6 +75,15 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
     java.util.Optional<AttendanceLog> findByEmployeeIdAndCheckInTime(Long employeeId, LocalDateTime checkInTime);
     @Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     java.util.Optional<AttendanceLog> findByTenantIdAndId(Long tenantId, Long id);
+
+    @Modifying
+    @Query("""
+            update AttendanceLog a set a.status = :status, a.anprDeadline = coalesce(a.anprDeadline, :deadline)
+            where a.tenantId = :tenantId and a.id = :id and a.checkInTime = :entry
+                and a.checkOutTime is null and a.manualOverride = false
+            """)
+    int updateOpenAnprStatus(@Param("tenantId") Long tenantId, @Param("id") Long id,
+            @Param("entry") LocalDateTime entry, @Param("status") String status, @Param("deadline") LocalDateTime deadline);
     java.util.Optional<AttendanceLog> findByTenantIdAndEntryPunchId(Long tenantId, Long entryPunchId);
     boolean existsByTenantIdAndExitPunchId(Long tenantId, Long exitPunchId);
 

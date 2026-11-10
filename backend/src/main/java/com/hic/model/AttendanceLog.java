@@ -63,6 +63,7 @@ public class AttendanceLog {
 
     private Long anprAreaId;
     private java.time.LocalDate anprWorkDate;
+    private LocalDateTime anprDeadline;
     private String entryMethod;
     private String lastEntryMethod;
     private String exitMethod;

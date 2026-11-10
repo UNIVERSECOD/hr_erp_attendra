@@ -43,6 +43,20 @@ class AcsEventHistoryPollerTest {
     private AcsEventHistoryPoller poller;
 
     @Test
+    void reachableCameraRefreshesHealthWithoutQueryingTerminalHistory() throws Exception {
+        var device = new DeviceEntity();
+        device.setId(3L);
+        device.setAnpr(true);
+        when(isapiClient.checkDeviceStatus(device))
+                .thenReturn(new IsapiClient.DeviceStatusCheckResult(true, 200, null));
+        assertThat(poller.pollDevice(device)).isZero();
+        verify(deviceCursorService).markCameraReachable(3L);
+        org.mockito.Mockito.verifyNoInteractions(acsIngestService, cursorRepository);
+        verify(isapiClient).checkDeviceStatus(device);
+        org.mockito.Mockito.verifyNoMoreInteractions(isapiClient);
+    }
+
+    @Test
     void resolveStartTime_clampsFutureCursorBeforeNow() {
         OffsetDateTime now = OffsetDateTime.parse("2026-09-21T07:10:00+04:00");
 

@@ -79,6 +79,7 @@ public class AttendanceSessionManagementService {
         }
 
         Set<LocalDate> affectedDates = new LinkedHashSet<>();
+        if (session.getAnprWorkDate() != null) affectedDates.add(session.getAnprWorkDate());
         affectedDates.addAll(AttendanceDayAllocation.affectedDates(
                 session.getCheckInTime(), session.getCheckOutTime(), shiftFor(session, employee, session.getCheckInTime())));
         affectedDates.addAll(AttendanceDayAllocation.affectedDates(
@@ -118,7 +119,7 @@ public class AttendanceSessionManagementService {
 
     private OpenAttendanceSessionDTO toOpenSession(AttendanceLog session, Employee employee) {
         String effectiveStatus = sessionPolicy.effectiveStatus(employee, session);
-        if (!Boolean.TRUE.equals(session.getManualOverride())
+        if (session.getAnprWorkDate() == null && !Boolean.TRUE.equals(session.getManualOverride())
                 && !effectiveStatus.equalsIgnoreCase(session.getStatus() == null ? "" : session.getStatus())) {
             session.setStatus(effectiveStatus);
             attendanceLogRepository.save(session);

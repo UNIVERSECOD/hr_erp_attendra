@@ -176,6 +176,7 @@ export interface EmployeeAttendanceRow {
   checkOutTime?: string
   entryMethod?: string
   exitMethod?: string
+  managedAttendance?: boolean
   hoursWorked?: number
   lateMinutes?: number
   earlyLeaveMinutes?: number

@@ -21,7 +21,7 @@ export const transportApi = {
   vehicles: (employeeId: number) =>
     client.get<{ data: VehiclePlate[] }>(`/employees/${employeeId}/vehicles`),
   addVehicle: (employeeId: number, plate: string) =>
-    client.post(`/employees/${employeeId}/vehicles`, { plate }),
+    client.post<{ data: VehiclePlate }>(`/employees/${employeeId}/vehicles`, { plate }),
   retireVehicle: (employeeId: number, vehicleId: number) =>
     client.delete(`/employees/${employeeId}/vehicles/${vehicleId}`),
   report: (params: { from: string; to: string; areaId?: number; employee?: string; plate?: string; page: number }) =>

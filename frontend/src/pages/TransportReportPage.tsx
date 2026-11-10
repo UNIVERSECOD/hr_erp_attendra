@@ -11,6 +11,7 @@ const results: Record<string, string> = {
   NOT_SELECTED: 'Yekun vaxt kimi seçilməyib',
   UNMATCHED: 'Uyğun sessiya tapılmayıb',
   BEFORE_ACTIVATION: 'Aktivləşmədən əvvəl',
+  OUTSIDE_ACTIVATION: 'Aktiv dövrdən kənar',
   UNREADABLE_PLATE: 'Nömrə oxunmayıb',
   LOW_CONFIDENCE: 'Oxuma etibarı aşağıdır',
   UNASSIGNED_PLATE: 'Aktiv əməkdaşa təyin edilməyib',

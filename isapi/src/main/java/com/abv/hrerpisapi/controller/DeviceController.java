@@ -70,7 +70,8 @@ public class DeviceController {
             deviceWorkerService.startDevice(saved);
         }
         log.info("ActionLog.device.create.ended deviceId={} ip={} enabled={}", saved.getId(), saved.getIp(), saved.isEnabled());
-        return toResponse(saved, deviceCursorService.markOnline(saved.getId()));
+        return toResponse(saved, saved.isAnpr() ? deviceCursorService.markCameraReachable(saved.getId())
+                : deviceCursorService.markOnline(saved.getId()));
     }
 
     @PutMapping("/{id}")
@@ -183,7 +184,8 @@ public class DeviceController {
         log.info("ActionLog.device.status.check.started deviceId={} ip={}", device.getId(), device.getIp());
         IsapiClient.DeviceStatusCheckResult status = isapiClient.checkDeviceStatus(device);
         if (status.online()) {
-            deviceCursorService.markOnline(device.getId());
+            if (device.isAnpr()) deviceCursorService.markCameraReachable(device.getId());
+            else deviceCursorService.markOnline(device.getId());
         } else {
             deviceCursorService.markOffline(device.getId());
         }

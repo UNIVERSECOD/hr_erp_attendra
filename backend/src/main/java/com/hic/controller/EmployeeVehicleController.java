@@ -25,9 +25,8 @@ public class EmployeeVehicleController {
     }
 
     @PostMapping
-    public ApiResponse<Void> add(@PathVariable long employeeId, @RequestBody VehicleRequest request) {
-        vehicles.add(tenant(), employeeId, request.plate());
-        return ApiResponse.success(null);
+    public ApiResponse<EmployeeVehicleService.Vehicle> add(@PathVariable long employeeId, @RequestBody VehicleRequest request) {
+        return ApiResponse.success(vehicles.add(tenant(), employeeId, request.plate()));
     }
 
     @DeleteMapping("/{vehicleId}")

@@ -10,12 +10,23 @@ import org.springframework.stereotype.Service;
 
 import java.util.Locale;
 import java.util.Objects;
+import java.time.LocalDate;
 
 @Service
 @RequiredArgsConstructor
 public class AnprAreaConfiguration {
     private final JdbcTemplate jdbc;
     private final DeviceConfigRepository devices;
+
+    record Period(LocalDate start, LocalDate end) {
+        boolean contains(LocalDate date) {
+            return !date.isBefore(start) && (end == null || date.isBefore(end));
+        }
+    }
+
+    public void lockTenant(long tenant) {
+        jdbc.queryForObject("SELECT id FROM tenants WHERE id = ? FOR NO KEY UPDATE", Long.class, tenant);
+    }
 
     public String validate(Long tenant, Long area, String requestedRole, String endpoint, DeviceConfig existing) {
         String role = requestedRole != null ? requestedRole.strip().toUpperCase(Locale.ROOT)
@@ -26,7 +37,7 @@ public class AnprAreaConfiguration {
         if (existing != null && !Objects.equals(existing.getBranchId(), area)) {
             throw new BadRequestException("ANPR kameranın ərazisini dəyişmək üçün onu yenidən qeydiyyatdan keçirin.");
         }
-        jdbc.queryForObject("SELECT id FROM tenants WHERE id = ? FOR NO KEY UPDATE", Long.class, tenant);
+        lockTenant(tenant);
         String normalized = com.hic.util.DeviceAddress.normalize(endpoint);
         for (DeviceConfig camera : devices.findByTenantId(tenant)) {
             if (existing != null && Objects.equals(existing.getId(), camera.getId())) continue;
@@ -53,9 +64,24 @@ public class AnprAreaConfiguration {
                 .filter(DeviceConfig::isAnpr).count();
         if (count == 2) {
             jdbc.update("""
-                    INSERT INTO anpr_attendance_areas (tenant_id, area_id, starts_on)
-                    VALUES (?, ?, ?) ON CONFLICT DO NOTHING
-                    """, camera.getTenantId(), camera.getBranchId(), AppTimeZone.today().plusDays(1));
+                    INSERT INTO anpr_attendance_area_periods (tenant_id, area_id, starts_on)
+                    SELECT ?, ?, ? WHERE NOT EXISTS (
+                        SELECT 1 FROM anpr_attendance_area_periods WHERE tenant_id = ? AND area_id = ? AND ends_on IS NULL
+                    )
+                    ON CONFLICT (tenant_id, area_id, starts_on) DO UPDATE SET ends_on = NULL
+                    """, camera.getTenantId(), camera.getBranchId(), AppTimeZone.today().plusDays(1),
+                    camera.getTenantId(), camera.getBranchId());
+        }
+    }
+
+    public void deactivateIfLastCamera(DeviceConfig removed) {
+        boolean anotherCamera = devices.findByTenantIdAndBranchId(removed.getTenantId(), removed.getBranchId())
+                .stream().anyMatch(device -> device.isAnpr() && !Objects.equals(device.getId(), removed.getId()));
+        if (!anotherCamera) {
+            jdbc.update("""
+                    UPDATE anpr_attendance_area_periods SET ends_on = GREATEST(starts_on, ?)
+                    WHERE tenant_id = ? AND area_id = ? AND ends_on IS NULL
+                    """, AppTimeZone.today().plusDays(1), removed.getTenantId(), removed.getBranchId());
         }
     }
 }

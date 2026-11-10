@@ -93,7 +93,8 @@ public class DoorAttendanceSyncService {
                 ? deviceConfigRepository.findByTenantId(tenantId)
                 : deviceConfigRepository.findAll();
         boolean hasAnpr = tenantId != null && devices.stream().anyMatch(DeviceConfig::isAnpr);
-        Map<Long, LocalDate> anprAreas = tenantId != null ? anprAttendance.enabledAreas(tenantId) : Map.of();
+        Map<Long, List<AnprAreaConfiguration.Period>> anprAreas = tenantId != null
+                ? anprAttendance.enabledAreas(tenantId) : Map.of();
         if (hasAnpr || !anprAreas.isEmpty()) anprAttendance.lockTenant(tenantId);
         Set<AnprAttendanceService.WorkDay> changedAnprDays = new HashSet<>();
         int cameraReads = 0;
@@ -119,7 +120,7 @@ public class DoorAttendanceSyncService {
             if (device.isAnpr()) {
                 if (tenantId != null) {
                     var count = anprAttendance.captureCamera(tenantId, device, isapiDeviceId,
-                            anprAreas.get(device.getBranchId()), rangeStart(start), rangeEnd(end), changedAnprDays);
+                            anprAreas.getOrDefault(device.getBranchId(), List.of()), rangeStart(start), rangeEnd(end), changedAnprDays);
                     cameraReads += count.read();
                     skippedCameraReads += count.skipped();
                 }
@@ -138,6 +139,7 @@ public class DoorAttendanceSyncService {
             }
             allPunches.addAll(terminalPunches
                     .stream()
+                    .filter(p -> isapiDeviceId.equals(p.getDeviceId()))
                     .filter(p -> p.getPunchTime() != null && p.getEmployeeNo() != null)
                     .filter(p -> device.getAttendanceRoleSince() == null
                             || !toLocalDateTime(p.getPunchTime()).isBefore(device.getAttendanceRoleSince()))
@@ -339,8 +341,7 @@ public class DoorAttendanceSyncService {
             createdLogs++;
             if (projected.getCheckOutTime() != null) matchedSessions++;
             recalcDatesByEmployee.computeIfAbsent(day.employee(), ignored -> new HashSet<>())
-                    .addAll(AttendanceDayAllocation.affectedDates(projected.getCheckInTime(),
-                            projected.getCheckOutTime(), projected.getShiftType()));
+                    .addAll(AttendanceDayAllocation.affectedDates(projected, projected.getShiftType()));
         }
         refreshOpenSessionStatuses(tenantId, recalcDatesByEmployee);
 
@@ -438,11 +439,16 @@ public class DoorAttendanceSyncService {
                 continue;
             }
             String effectiveStatus = attendanceSessionPolicy.effectiveStatus(employee, open);
-            if (!effectiveStatus.equalsIgnoreCase(open.getStatus() == null ? "" : open.getStatus())) {
-                open.setStatus(effectiveStatus);
-                attendanceLogRepository.save(open);
-                addRecalcDate(recalcDatesByEmployee, employee.getId(),
-                        open.getCheckInTime() != null ? open.getCheckInTime().toLocalDate() : null);
+            if (!effectiveStatus.equalsIgnoreCase(open.getStatus() == null ? "" : open.getStatus())
+                    || open.getAnprWorkDate() != null && open.getAnprDeadline() == null) {
+                if (open.getAnprWorkDate() != null) {
+                    if (attendanceLogRepository.updateOpenAnprStatus(tenantId, open.getId(),
+                            open.getCheckInTime(), effectiveStatus, attendanceSessionPolicy.managedDeadline(employee, open)) == 0) continue;
+                } else {
+                    open.setStatus(effectiveStatus);
+                    attendanceLogRepository.save(open);
+                }
+                addRecalcDate(recalcDatesByEmployee, employee.getId(), AttendanceDayAllocation.workDate(open));
             }
         }
     }

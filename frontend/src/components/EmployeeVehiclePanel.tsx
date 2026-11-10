@@ -31,10 +31,9 @@ export default function EmployeeVehiclePanel({ employeeId, terminated }: { emplo
         await transportApi.retireVehicle(employeeId, vehicle.id)
         setVehicles(current => current.filter(item => item.id !== vehicle.id))
       } else {
-        await transportApi.addVehicle(employeeId, plate)
+        const response = await transportApi.addVehicle(employeeId, plate)
         setPlate('')
-        const response = await transportApi.vehicles(employeeId)
-        setVehicles(response.data.data)
+        setVehicles(current => [...current, response.data.data].sort((left, right) => left.plate.localeCompare(right.plate)))
       }
       toast.success(vehicle ? 'Nömrənin təyinatı bitirildi' : 'Nömrə təyin edildi')
     } catch (reason) {

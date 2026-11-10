@@ -19,7 +19,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,10 +48,13 @@ public class AnprAttendanceService {
     private record Source(long id, long device, LocalDateTime time, AttendancePunchSelection.Method method,
                           String direction) {}
 
-    Map<Long, LocalDate> enabledAreas(long tenant) {
-        return jdbc.query("SELECT area_id, starts_on FROM anpr_attendance_areas WHERE tenant_id = ?", row -> {
-            Map<Long, LocalDate> areas = new LinkedHashMap<>();
-            while (row.next()) areas.put(row.getLong(1), row.getObject(2, LocalDate.class));
+    Map<Long, List<AnprAreaConfiguration.Period>> enabledAreas(long tenant) {
+        return jdbc.query("SELECT area_id, starts_on, ends_on FROM anpr_attendance_area_periods WHERE tenant_id = ?", row -> {
+            Map<Long, List<AnprAreaConfiguration.Period>> areas = new LinkedHashMap<>();
+            while (row.next()) {
+                areas.computeIfAbsent(row.getLong(1), ignored -> new ArrayList<>()).add(
+                        new AnprAreaConfiguration.Period(row.getObject(2, LocalDate.class), row.getObject(3, LocalDate.class)));
+            }
             return areas;
         }, tenant);
     }
@@ -61,7 +63,7 @@ public class AnprAttendanceService {
         jdbc.queryForObject("SELECT id FROM tenants WHERE id = ? FOR NO KEY UPDATE", Long.class, tenant);
     }
 
-    CaptureCount captureCamera(long tenant, DeviceConfig camera, long device, LocalDate startsOn,
+    CaptureCount captureCamera(long tenant, DeviceConfig camera, long device, List<AnprAreaConfiguration.Period> periods,
                        OffsetDateTime start, OffsetDateTime end, Set<WorkDay> changed) {
         List<AnprBridgeClient.Capture> captures;
         try {
@@ -86,7 +88,7 @@ public class AnprAttendanceService {
             Employee employee = employeeId == null ? null : employees.findByTenantIdAndId(tenant, employeeId).orElse(null);
             LocalDate workDate = employee == null ? time.toLocalDate()
                     : workDate(employee, time, camera.getDoorRole());
-            String rejection = rejection(startsOn, workDate, plate, capture.confidence(), employee);
+            String rejection = rejection(periods, workDate, plate, capture.confidence(), employee);
             if (rejection != null) skipped++;
             WorkDay day = rejection == null ? new WorkDay(camera.getBranchId(), employeeId, workDate) : null;
             boolean added = insert(tenant, camera.getBranchId(), employeeId, workDate, device, camera.getDeviceName(),
@@ -96,12 +98,12 @@ public class AnprAttendanceService {
         return new CaptureCount(captures.size(), skipped);
     }
 
-    boolean captureTerminal(long tenant, Employee employee, Long area, LocalDate startsOn, String role,
+    boolean captureTerminal(long tenant, Employee employee, Long area, List<AnprAreaConfiguration.Period> periods, String role,
                             AttendanceLogEntryDTO punch, Set<WorkDay> changed) {
-        if (startsOn == null || punch.getId() == null) return false;
+        if (periods.isEmpty() || punch.getId() == null) return false;
         LocalDateTime time = AppTimeZone.toLocalDateTime(punch.getPunchTime());
         LocalDate date = workDate(employee, time, role);
-        if (date.isBefore(startsOn)) return false;
+        if (!enabledOn(periods, date)) return false;
         var method = terminalMethod(punch.getVerificationMethod());
         if (insert(tenant, area, employee.getId(), date, punch.getDeviceId(), punch.getDeviceName(),
                 punch.getId(), method, role, time, null, null, null)) {
@@ -117,8 +119,13 @@ public class AnprAttendanceService {
                 tenant, day.employee(), day.area(), day.date()).orElse(null);
         if (session != null && Boolean.TRUE.equals(session.getManualOverride())) return null;
         var schedule = schedules.resolve(employee, day.date());
-        var selection = AttendancePunchSelection.select(candidates(tenant, day),
-                overnight(schedule) || ShiftTypes.NIGHT.equals(ShiftTypes.canonical(schedule.shiftType())));
+        LocalDateTime deadline = session != null && session.getAnprDeadline() != null ? session.getAnprDeadline()
+                : deadline(employee, day.date(), schedule);
+        String shiftType = session != null ? session.getShiftType() : schedule.shiftType();
+        boolean sameMethod = deadline.isAfter(day.date().plusDays(1).atStartOfDay())
+                || overnight(schedule)
+                || ShiftTypes.NIGHT.equals(ShiftTypes.canonical(shiftType));
+        var selection = AttendancePunchSelection.select(candidates(tenant, day, sameMethod, deadline), sameMethod);
         if (selection.isEmpty()) return null;
         var entry = selection.get().entry();
         var exit = selection.get().exit();
@@ -142,6 +149,7 @@ public class AnprAttendanceService {
             return null;
         }
         session.setAnprEntryId(entry.id());
+        session.setAnprDeadline(deadline);
         session.setAnprExitId(exit == null ? null : exit.id());
         session.setCheckInTime(entry.time());
         session.setCheckOutTime(exit == null ? null : exit.time());
@@ -153,7 +161,7 @@ public class AnprAttendanceService {
         return logs.save(session);
     }
 
-    private List<AttendancePunchSelection.Punch> candidates(long tenant, WorkDay day) {
+    private List<AttendancePunchSelection.Punch> candidates(long tenant, WorkDay day, boolean sameMethod, LocalDateTime deadline) {
         List<Source> punches = jdbc.query("""
                 SELECT id, bridge_device_id, occurred_at, method, direction FROM anpr_attendance_punches
                 WHERE tenant_id = ? AND area_id = ? AND employee_id = ? AND work_date = ? AND rejection IS NULL
@@ -164,10 +172,12 @@ public class AnprAttendanceService {
         List<AttendancePunchSelection.Punch> candidates = new ArrayList<>();
         Map<AttendancePunchSelection.Method, List<Source>> combined = new LinkedHashMap<>();
         for (Source punch : punches) {
+            if (!punch.time().isBefore(deadline)) continue;
             switch (punch.direction()) {
                 case "ENTRY" -> candidates.add(candidate(punch, ENTRY));
                 case "EXIT" -> candidates.add(candidate(punch, EXIT));
-                case "BOTH" -> combined.computeIfAbsent(punch.method(), ignored -> new ArrayList<>()).add(punch);
+                case "BOTH" -> combined.computeIfAbsent(sameMethod ? punch.method() : null,
+                        ignored -> new ArrayList<>()).add(punch);
                 default -> throw new IllegalStateException("Unknown attendance direction");
             }
         }
@@ -182,16 +192,30 @@ public class AnprAttendanceService {
 
     LocalDate workDate(Employee employee, LocalDateTime time, String direction) {
         LocalDate date = time.toLocalDate();
-        if ("ENTRY".equals(direction)) return date;
         LocalDate previous = date.minusDays(1);
         var priorSchedule = schedules.resolve(employee, previous);
         if (!overnight(priorSchedule)) return date;
-        var next = schedules.resolve(employee, date);
+        if ("ENTRY".equals(direction)) {
+            var today = schedules.resolve(employee, date);
+            return time.toLocalTime().isBefore(priorSchedule.endTime())
+                    && (today.startTime() == null || time.toLocalTime().isBefore(today.startTime())) ? previous : date;
+        }
+        return time.isBefore(deadline(employee, previous, priorSchedule)) ? previous : date;
+    }
+
+    private LocalDateTime deadline(Employee employee, LocalDate workDate, AttendanceScheduleResolver.DaySchedule schedule) {
+        return deadline(workDate, schedule, overnight(schedule) ? schedules.resolve(employee, workDate.plusDays(1)) : null);
+    }
+
+    static LocalDateTime deadline(LocalDate workDate, AttendanceScheduleResolver.DaySchedule priorSchedule,
+                                  AttendanceScheduleResolver.DaySchedule next) {
+        LocalDate date = workDate.plusDays(1);
+        if (!overnight(priorSchedule)) return date.atStartOfDay();
         var scheduledEnd = date.atTime(priorSchedule.endTime());
-        long gap = Duration.between(scheduledEnd, date.atTime(next.startTime() == null
+        long gap = Duration.between(scheduledEnd, date.atTime(next == null || next.startTime() == null
                 ? priorSchedule.startTime() : next.startTime())).toMinutes();
         long grace = Math.min(AttendanceSessionPolicy.SCHEDULED_CLOSE_GRACE_MINUTES, Math.max(0, gap / 2));
-        return time.isAfter(scheduledEnd.plusMinutes(grace)) ? date : previous;
+        return scheduledEnd.plusMinutes(grace);
     }
 
     static boolean overnight(AttendanceScheduleResolver.DaySchedule schedule) {
@@ -215,8 +239,13 @@ public class AnprAttendanceService {
                 plate, confidence, rejection) > 0;
     }
 
-    private static String rejection(LocalDate startsOn, LocalDate date, String plate, Integer confidence, Employee employee) {
-        if (startsOn == null || date.isBefore(startsOn)) return "BEFORE_ACTIVATION";
+    private static boolean enabledOn(List<AnprAreaConfiguration.Period> periods, LocalDate date) {
+        return periods.stream().anyMatch(period -> period.contains(date));
+    }
+
+    private static String rejection(List<AnprAreaConfiguration.Period> periods, LocalDate date, String plate,
+                                    Integer confidence, Employee employee) {
+        if (!enabledOn(periods, date)) return "OUTSIDE_ACTIVATION";
         if (plate == null) return "UNREADABLE_PLATE";
         if (confidence == null || confidence < MIN_CONFIDENCE) return "LOW_CONFIDENCE";
         if (employee == null || employee.getEmploymentStatus() == Employee.EmploymentStatus.TERMINATED) return "UNASSIGNED_PLATE";

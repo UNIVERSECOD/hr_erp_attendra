@@ -208,7 +208,8 @@ export default function ReportsPage() {
     ...(!aggregate ? [{ label: 'Status', cell: (r: AttendanceOverviewRow) => <Status row={r} /> }] : []),
     ...(!aggregate ? [
       { label: 'Giriş', cell: (r: AttendanceOverviewRow) => <AttendanceMethodTime method={r.entryMethod}
-        time={daily ? formatAttendanceTime(r.checkInTime) : formatAttendanceDateTime(r.checkInTime)} /> },
+        time={daily && (!r.checkInTime || r.checkInTime.slice(0, 10) === r.date)
+          ? formatAttendanceTime(r.checkInTime) : formatAttendanceDateTime(r.checkInTime)} /> },
       { label: 'Çıxış', cell: (r: AttendanceOverviewRow) => <AttendanceMethodTime method={r.exitMethod}
         time={daily && (!r.checkOutTime || r.checkOutTime.slice(0, 10) === r.date)
           ? formatAttendanceTime(r.checkOutTime) : formatAttendanceDateTime(r.checkOutTime)} /> },

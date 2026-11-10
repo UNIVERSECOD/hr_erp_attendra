@@ -6,6 +6,7 @@ import com.hic.repository.EmployeeRepository;
 import com.hic.util.AppTimeZone;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,18 +21,19 @@ public class EmployeeVehicleService {
     private final EmployeeRepository employees;
 
     public record Vehicle(long id, String plate, LocalDateTime validFrom) {}
+    private static final RowMapper<Vehicle> VEHICLE = (row, index) ->
+            new Vehicle(row.getLong(1), row.getString(2), row.getObject(3, LocalDateTime.class));
 
     public List<Vehicle> list(long tenant, long employee) {
         requireEmployee(tenant, employee);
         return jdbc.query("""
                 SELECT id, plate, valid_from FROM employee_vehicle_plates
                 WHERE tenant_id = ? AND employee_id = ? AND valid_until IS NULL ORDER BY plate
-                """, (row, index) -> new Vehicle(row.getLong(1), row.getString(2),
-                row.getObject(3, LocalDateTime.class)), tenant, employee);
+                """, VEHICLE, tenant, employee);
     }
 
     @Transactional
-    public void add(long tenant, long employee, String value) {
+    public Vehicle add(long tenant, long employee, String value) {
         var person = employees.findByTenantIdAndId(tenant, employee)
                 .orElseThrow(() -> new ResourceNotFoundException("Əməkdaş", employee));
         if (person.getEmploymentStatus() == com.hic.model.Employee.EmploymentStatus.TERMINATED) {
@@ -40,11 +42,13 @@ public class EmployeeVehicleService {
         String plate = normalize(value);
         if (plate == null) throw new BadRequestException("Etibarlı avtomobil nömrəsi daxil edin.");
         lockAssignments(tenant);
-        int inserted = jdbc.update("""
+        var inserted = jdbc.query("""
                 INSERT INTO employee_vehicle_plates (tenant_id, employee_id, plate, valid_from)
                 VALUES (?, ?, ?, ?) ON CONFLICT (tenant_id, plate) WHERE valid_until IS NULL DO NOTHING
-                """, tenant, employee, plate, AppTimeZone.now());
-        if (inserted == 0) throw new BadRequestException("Bu nömrə artıq bir əməkdaşa təyin edilib.");
+                RETURNING id, plate, valid_from
+                """, VEHICLE, tenant, employee, plate, AppTimeZone.now());
+        if (inserted.isEmpty()) throw new BadRequestException("Bu nömrə artıq bir əməkdaşa təyin edilib.");
+        return inserted.get(0);
     }
 
     @Transactional

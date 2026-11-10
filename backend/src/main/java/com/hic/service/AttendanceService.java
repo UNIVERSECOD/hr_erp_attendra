@@ -155,6 +155,8 @@ public class AttendanceService {
                 ? attendanceLogRepository.findByTenantIdAndEmployeeIdAndCheckInTimeBetween(tenantId, employeeId, rangeStart, rangeEnd)
                 : attendanceLogRepository.findByEmployeeIdAndCheckInTimeBetween(employeeId, rangeStart, rangeEnd);
         logs = new ArrayList<>(logs);
+        logs.addAll(attendanceLogRepository.findManagedLateEntries(tenantId != null ? tenantId : employee.getTenantId(),
+                employeeId, start, end, end.plusDays(1).atStartOfDay()));
         logs.addAll(attendanceLogRepository.findClosedCarryIn(
                 tenantId != null ? tenantId : employee.getTenantId(), employeeId, rangeStart));
 
@@ -217,6 +219,7 @@ public class AttendanceService {
             row.setCheckOutTime(toOffsetDateTime(lastCheckOut));
             row.setEntryMethod(endpointMethod(logs, firstCheckIn, true));
             row.setExitMethod(endpointMethod(logs, lastCheckOut, false));
+            row.setManagedAttendance(dayLogs.stream().anyMatch(log -> log.getAnprWorkDate() != null));
             row.setHoursWorked(hoursWorked);
             row.setLateMinutes(lateMinutes);
             row.setEarlyLeaveMinutes(earlyLeaveMinutes);
@@ -392,6 +395,8 @@ public class AttendanceService {
         Long tenant = TenantContext.getTenantId() != null ? TenantContext.getTenantId()
                 : employee != null ? employee.getTenantId() : null;
         var all = new ArrayList<>(candidates);
+        all.addAll(attendanceLogRepository.findManagedLateEntries(tenant, employeeId, date, date,
+                date.plusDays(1).atStartOfDay()));
         all.addAll(attendanceLogRepository.findClosedCarryIn(tenant, employeeId, date.atStartOfDay()));
         return AttendanceDayAllocation.forDay(all, date,
                 sourceDate -> attendanceScheduleResolver.resolve(employee, sourceDate).shiftType());
