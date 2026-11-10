@@ -25,16 +25,22 @@ public class DigestHttpClient {
     private final String username;
     private final String password;
     private final boolean cameraReadOnly;
+    private final Duration requestTimeout;
 
     public DigestHttpClient(String baseUrl, String username, String password) {
         this(baseUrl, username, password, false);
     }
 
     public DigestHttpClient(String baseUrl, String username, String password, boolean cameraReadOnly) {
+        this(baseUrl, username, password, cameraReadOnly, null);
+    }
+
+    public DigestHttpClient(String baseUrl, String username, String password, boolean cameraReadOnly, Duration requestTimeout) {
         this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
         this.username = username;
         this.password = password;
         this.cameraReadOnly = cameraReadOnly;
+        this.requestTimeout = requestTimeout;
         this.client = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
@@ -46,7 +52,7 @@ public class DigestHttpClient {
 
         // 1) unauthenticated request to get the digest challenge
         HttpRequest req1 = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(cameraReadOnly ? 8 : 30))
+                .timeout(requestTimeout != null ? requestTimeout : Duration.ofSeconds(cameraReadOnly ? 8 : 30))
                 .header("Accept", "*/*")
                 .GET()
                 .build();
@@ -64,7 +70,7 @@ public class DigestHttpClient {
 
         // 2) retry with Authorization header
         HttpRequest req2 = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(cameraReadOnly ? 8 : 30))
+                .timeout(requestTimeout != null ? requestTimeout : Duration.ofSeconds(cameraReadOnly ? 8 : 30))
                 .header("Accept", "*/*")
                 .header("Authorization", auth)
                 .GET()
@@ -457,7 +463,7 @@ public class DigestHttpClient {
                         : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8);
 
         HttpRequest req1 = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(30))
+                .timeout(requestTimeout != null ? requestTimeout : Duration.ofSeconds(30))
                 .header("Accept", "application/json, application/xml, text/xml, */*")
                 .header("Content-Type", contentType)
                 .method(method, publisher)
@@ -473,7 +479,7 @@ public class DigestHttpClient {
         String auth = buildDigestAuthorization(ch, method, requestTarget(uri));
 
         HttpRequest req2 = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(30))
+                .timeout(requestTimeout != null ? requestTimeout : Duration.ofSeconds(30))
                 .header("Accept", "application/json, application/xml, text/xml, */*")
                 .header("Content-Type", contentType)
                 .header("Authorization", auth)

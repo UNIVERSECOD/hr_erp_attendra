@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout.tsx'
 import DeviceReconciliationModal from '../components/DeviceReconciliationModal'
+import AnprCapabilitiesDialog from '../components/AnprCapabilitiesDialog'
 import { useAuthStore } from '../store/authStore'
 import { useDeviceStore } from '../store/deviceStore.ts'
 import { DeviceConfig, Branch, Door, DeviceEmployeeAssignmentView } from '../types'
@@ -64,6 +65,7 @@ export default function DevicesPage() {
   const [doorDeleteConfirm, setDoorDeleteConfirm] = useState<Door | null>(null)
   const [assignmentDevice, setAssignmentDevice] = useState<DeviceConfig | null>(null)
   const [reconciliationDevice, setReconciliationDevice] = useState<DeviceConfig | null>(null)
+  const [capabilityDevice, setCapabilityDevice] = useState<{ id: number; deviceName?: string } | null>(null)
   const canReconcile = useAuthStore(s => s.user?.userType === 'HEAD_OFFICE_HR')
   const [assignmentView, setAssignmentView] = useState<DeviceEmployeeAssignmentView | null>(null)
   const [manualEmployeeIds, setManualEmployeeIds] = useState<number[]>([])
@@ -254,6 +256,7 @@ export default function DevicesPage() {
       await fetchDevices()
       setShowModal(false)
       toast.success(editingDevice ? 'Cihaz yeniləndi' : 'Cihaz əlavə edildi')
+      if (deviceId && form.anpr) setCapabilityDevice({ id: deviceId, deviceName: form.deviceName })
     } catch (e: unknown) {
       const message = getApiErrorMessage(e, 'Cihazı yadda saxlamaq alınmadı')
       if (/IP|port|ünvan/.test(message)) setFieldErrors({ deviceIp: message })
@@ -590,6 +593,10 @@ export default function DevicesPage() {
 
                 {/* Actions */}
                 <div className="flex flex-wrap items-center justify-end gap-2 flex-shrink-0">
+                  {device.anpr && <button onClick={() => setCapabilityDevice(device)}
+                    className="px-3 py-1.5 text-xs font-medium text-violet-700 bg-violet-50 rounded-lg hover:bg-violet-100">
+                    İmkanları yoxla
+                  </button>}
                   {canReconcile && <button
                     onClick={() => handleSync(device.id)}
                     disabled={syncingId === device.id}
@@ -644,6 +651,7 @@ export default function DevicesPage() {
       </div>
 
       {/* Create/Edit Modal */}
+      {capabilityDevice && <AnprCapabilitiesDialog device={capabilityDevice} onClose={() => setCapabilityDevice(null)} />}
       {showModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-white rounded-xl shadow-xl w-full max-w-lg mx-4 p-6">

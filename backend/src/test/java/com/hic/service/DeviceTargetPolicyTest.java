@@ -34,4 +34,20 @@ class DeviceTargetPolicyTest {
         ReflectionTestUtils.setField(policy, "allowedTargets", "1/5=10.0.0.10");
         assertThatThrownBy(() -> policy.requireAllowed("192.168.1.10", 5L)).isInstanceOf(RuntimeException.class);
     }
+
+    @Test void respectsLegacySeparatePortAndDoesNotAuthorizeTheDefaultPortInstead() {
+        var repository = mock(DeviceConfigRepository.class);
+        var policy = new DeviceTargetPolicy(repository);
+        var camera = new DeviceConfig();
+        camera.setDeviceIp("192.0.2.10");
+        camera.setDevicePort(8080);
+        camera.setBranchId(5L);
+        TenantContext.setTenantId(1L);
+        when(repository.findByTenantId(1L)).thenReturn(List.of(camera));
+        policy.requireAllowed("192.0.2.10:8080", 5L);
+        assertThatThrownBy(() -> policy.requireAllowed("192.0.2.10:80", 5L)).isInstanceOf(RuntimeException.class);
+        camera.setDeviceIp("192.0.2.10:8081");
+        policy.requireAllowed("192.0.2.10:8081", 5L);
+        assertThatThrownBy(() -> policy.requireAllowed("192.0.2.10:8080", 5L)).isInstanceOf(RuntimeException.class);
+    }
 }

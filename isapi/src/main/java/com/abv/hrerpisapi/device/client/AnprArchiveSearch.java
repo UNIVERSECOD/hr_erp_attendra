@@ -59,7 +59,7 @@ public final class AnprArchiveSearch {
         for (int page = 0; page < MAX_PAGES; page++) {
             Page parsed;
             try {
-                parsed = parse(request.search(query(searchId, offset, start, end, vehicleSearch)), searchId);
+                parsed = parse(request.search(query(searchId, offset, start, end, vehicleSearch, PAGE_SIZE)), searchId);
             } catch (UnsupportedSearch unsupported) {
                 if (page == 0) throw unsupported;
                 throw new IOException("Camera stopped accepting ANPR archive continuation requests");
@@ -79,14 +79,14 @@ public final class AnprArchiveSearch {
         throw new IOException("ANPR archive returned too many pages; use a shorter date range");
     }
 
-    private static String query(UUID id, int offset, OffsetDateTime start, OffsetDateTime end, boolean vehicleSearch) {
+    static String query(UUID id, int offset, OffsetDateTime start, OffsetDateTime end, boolean vehicleSearch, int pageSize) {
         if (vehicleSearch) {
             return """
                     <VehicleRecognitionSearchDescription version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
                       <searchID>%s</searchID><searchResultPosition>%d</searchResultPosition><maxResults>%d</maxResults>
                       <timeSpanList><timeSpan><startTime>%s</startTime><endTime>%s</endTime></timeSpan></timeSpanList>
                     </VehicleRecognitionSearchDescription>
-                    """.formatted(id, offset, PAGE_SIZE, start.truncatedTo(ChronoUnit.SECONDS), end.truncatedTo(ChronoUnit.SECONDS));
+                    """.formatted(id, offset, pageSize, start.truncatedTo(ChronoUnit.SECONDS), end.truncatedTo(ChronoUnit.SECONDS));
         }
         return """
                 <CMSearchDescription version="2.0" xmlns="http://www.isapi.org/ver20/XMLSchema">
@@ -97,7 +97,7 @@ public final class AnprArchiveSearch {
                   <metadataList><metadataDescriptor>recordType.meta..com/vehicleDetection</metadataDescriptor></metadataList>
                 </CMSearchDescription>
                 """.formatted(id, start.toInstant().truncatedTo(ChronoUnit.SECONDS),
-                end.toInstant().truncatedTo(ChronoUnit.SECONDS), PAGE_SIZE, offset);
+                end.toInstant().truncatedTo(ChronoUnit.SECONDS), pageSize, offset);
     }
 
     static Page parse(String xml, UUID searchId) throws IOException {

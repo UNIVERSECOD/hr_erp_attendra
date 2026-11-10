@@ -32,12 +32,12 @@ public class DeviceTargetPolicy {
         }
         boolean existing = allowedTargets.isBlank() && devices.findByTenantId(tenantId).stream()
                 .filter(device -> Objects.equals(branchId, device.getBranchId()))
-                .anyMatch(device -> matches(normalized, device.getDeviceIp()));
+                .anyMatch(device -> matches(normalized, device.getDeviceIp(), device.getDevicePort()));
         if (!existing) throw new BadRequestException("Bu IP və port seçilmiş ərazi üçün icazəli deyil. Quraşdırmanın cihaz ünvanı qaydasını yoxlayın.");
     }
 
-    private boolean matches(String normalized, String candidate) {
-        try { return normalized.equals(com.hic.util.DeviceAddress.normalize(candidate)); }
+    private boolean matches(String normalized, String candidate, Integer port) {
+        try { return normalized.equals(com.hic.util.DeviceAddress.normalize(candidate, port)); }
         catch (IllegalArgumentException ignored) { return false; }
     }
 }

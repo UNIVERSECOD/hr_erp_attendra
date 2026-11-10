@@ -7,6 +7,14 @@ import java.net.URI;
 public final class DeviceAddress {
     private DeviceAddress() {}
 
+    public static String normalize(String value, Integer storedPort) {
+        if (value == null) throw new IllegalArgumentException("Cihaz üçün düzgün IP və port daxil edin");
+        String endpoint = value;
+        if (!endpoint.startsWith("[") && endpoint.indexOf(':') != endpoint.lastIndexOf(':')) endpoint = "[" + endpoint + "]";
+        if (URI.create("http://" + endpoint).getPort() == -1 && storedPort != null) endpoint += ":" + storedPort;
+        return normalize(endpoint);
+    }
+
     public static String normalize(String value) {
         try {
             URI uri = URI.create("http://" + value);

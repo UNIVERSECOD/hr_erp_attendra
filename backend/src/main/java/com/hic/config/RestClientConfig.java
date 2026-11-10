@@ -36,6 +36,13 @@ public class RestClientConfig {
     }
 
     @Bean
+    public RestTemplate anprCapabilitiesRestTemplate(RestTemplateBuilder builder,
+            @Value("${isapi.api-key:}") String isapiApiKey,
+            @Value("${isapi.base-url}") String isapiBaseUrl) {
+        return bridgeClient(builder, isapiApiKey, isapiBaseUrl, Duration.ofSeconds(75));
+    }
+
+    @Bean
     public RestTemplate anprEventsRestTemplate(RestTemplateBuilder builder,
             @Value("${isapi.api-key:}") String isapiApiKey,
             @Value("${isapi.base-url}") String isapiBaseUrl) {
