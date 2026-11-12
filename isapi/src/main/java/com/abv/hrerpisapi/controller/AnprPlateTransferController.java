@@ -29,14 +29,16 @@ public class AnprPlateTransferController {
     private String apiKey;
 
     public record Request(String endpoint, String cameraName, String plate, String fullName, String fingerprint,
-                          boolean confirmed) {}
+                          boolean confirmed, boolean removal) {}
 
     @PostMapping("/preview")
     public ResponseEntity<?> preview(@PathVariable long deviceId, @RequestHeader("X-Allowed-Device-Ids") String scope,
                                      @RequestBody Request request) {
         var camera = camera(deviceId, scope, request);
         try {
-            return ResponseEntity.ok(transfer.preview(camera, request.plate(), request.fullName()));
+            return ResponseEntity.ok(request.removal()
+                    ? transfer.previewRemoval(camera, request.plate(), request.fullName())
+                    : transfer.preview(camera, request.plate(), request.fullName()));
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             return ResponseEntity.status(503).body(Map.of("message", "Kameranın yoxlanması dayandırıldı."));
@@ -54,7 +56,8 @@ public class AnprPlateTransferController {
         var camera = camera(deviceId, scope, request);
         if (!writing.add(deviceId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
         try {
-            transfer.apply(camera, request.plate(), request.fullName(), request.fingerprint());
+            if (request.removal()) transfer.remove(camera, request.plate(), request.fullName(), request.fingerprint());
+            else transfer.apply(camera, request.plate(), request.fullName(), request.fingerprint());
             return ResponseEntity.noContent().build();
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();

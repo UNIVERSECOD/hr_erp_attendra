@@ -43,6 +43,24 @@ public class EmployeeVehicleController {
         return ApiResponse.success(vehicles.list(tenant(), employeeId));
     }
 
+    @GetMapping("/retired")
+    public ApiResponse<List<EmployeeVehicleService.Vehicle>> retired(@PathVariable long employeeId) {
+        return ApiResponse.success(vehicles.retired(tenant(), employeeId));
+    }
+
+    @PostMapping("/{vehicleId}/camera-removal/{cameraId}/preview")
+    public ApiResponse<AnprPlateTransferService.RemovalPreview> previewRemoval(@PathVariable long employeeId,
+            @PathVariable long vehicleId, @PathVariable long cameraId) {
+        return ApiResponse.success(transfers.previewRemoval(tenant(), employeeId, vehicleId, cameraId));
+    }
+
+    @PostMapping("/{vehicleId}/camera-removal/{cameraId}/confirm")
+    public ApiResponse<Void> confirmRemoval(@PathVariable long employeeId, @PathVariable long vehicleId,
+            @PathVariable long cameraId, @RequestBody Confirmation request) {
+        transfers.confirmRemoval(tenant(), employeeId, vehicleId, cameraId, request.token(), request.confirmed());
+        return ApiResponse.success(null);
+    }
+
     @PostMapping
     public ApiResponse<EmployeeVehicleService.Vehicle> add(@PathVariable long employeeId, @RequestBody VehicleRequest request) {
         return ApiResponse.success(vehicles.add(tenant(), employeeId, request.plate(), request.effectiveFrom()));

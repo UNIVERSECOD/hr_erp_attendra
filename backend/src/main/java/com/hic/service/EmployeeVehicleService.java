@@ -35,6 +35,7 @@ public class EmployeeVehicleService {
 
     @Transactional
     public Vehicle add(long tenant, long employee, String value, LocalDate effectiveFrom) {
+        lockAssignments(tenant);
         var person = employees.findByTenantIdAndId(tenant, employee)
                 .orElseThrow(() -> new ResourceNotFoundException("Əməkdaş", employee));
         if (person.getEmploymentStatus() == com.hic.model.Employee.EmploymentStatus.TERMINATED) {
@@ -42,7 +43,6 @@ public class EmployeeVehicleService {
         }
         String plate = normalize(value);
         if (plate == null) throw new BadRequestException("Etibarlı avtomobil nömrəsi daxil edin.");
-        lockAssignments(tenant);
         LocalDateTime now = AppTimeZone.now();
         LocalDateTime start = effectiveFrom == null ? now : effectiveFrom.atStartOfDay();
         if (start.isAfter(now)) throw new BadRequestException("Qüvvəyə minmə tarixi gələcəkdə ola bilməz.");
@@ -81,6 +81,28 @@ public class EmployeeVehicleService {
         if (changed == 0) throw new ResourceNotFoundException("Nəqliyyat nömrəsi", id);
     }
 
+    public List<Vehicle> retired(long tenant, long employee) {
+        requireEmployee(tenant, employee);
+        return jdbc.query("""
+                SELECT v.id, v.plate, v.valid_from FROM employee_vehicle_plates v
+                WHERE v.tenant_id = ? AND v.employee_id = ? AND v.valid_until IS NOT NULL
+                  AND NOT EXISTS (
+                    SELECT 1 FROM employee_vehicle_plates newer
+                    WHERE newer.tenant_id = v.tenant_id AND newer.plate = v.plate
+                      AND (newer.valid_until IS NULL OR newer.valid_until > v.valid_until
+                           OR (newer.valid_until = v.valid_until AND newer.id > v.id))
+                  )
+                ORDER BY v.valid_until DESC, v.id DESC
+                """, VEHICLE, tenant, employee);
+    }
+
+    void retireAll(long tenant, long employee) {
+        jdbc.update("""
+                UPDATE employee_vehicle_plates SET valid_until = GREATEST(valid_from, ?)
+                WHERE tenant_id = ? AND employee_id = ? AND valid_until IS NULL
+                """, AppTimeZone.now(), tenant, employee);
+    }
+
     Long ownerAt(long tenant, String plate, LocalDateTime time) {
         var ids = jdbc.queryForList("""
                 SELECT employee_id FROM employee_vehicle_plates
@@ -98,7 +120,7 @@ public class EmployeeVehicleService {
         return plate;
     }
 
-    private void lockAssignments(long tenant) {
+    void lockAssignments(long tenant) {
         jdbc.queryForObject("SELECT id FROM tenants WHERE id = ? FOR NO KEY UPDATE", Long.class, tenant);
     }
 

@@ -70,11 +70,12 @@ public class DeviceController {
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> create(
             @RequestBody DeviceSyncDTO.DeviceUpsertRequest req) {
         DeviceSyncDTO.DeviceConfigDTO dto = toConfigDTO(req);
+        if (Boolean.TRUE.equals(req.getAnpr())) lockDeviceTenant();
         String role = Boolean.TRUE.equals(req.getAnpr())
                 ? anprAreas.validate(TenantContext.getTenantId(), req.getBranchId(), req.getDoorRole(), req.getIp(), null) : null;
         DeviceSyncDTO.DeviceConfigDTO isapiResult = deviceSyncService.createDevice(dto);
         DeviceConfig backendDevice = upsertBackendDevice(isapiResult, req.getBranchId(), req.getPassword(), role);
-        if (backendDevice.isAnpr()) anprAreas.activatePair(backendDevice);
+        reconcileAnprPair(backendDevice);
         return ResponseEntity.ok(ApiResponse.success(deviceService.getById(backendDevice.getId())));
     }
 
@@ -84,6 +85,7 @@ public class DeviceController {
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> update(
             @PathVariable Long id,
             @RequestBody DeviceSyncDTO.DeviceUpsertRequest req) {
+        lockDeviceTenant();
         DeviceConfig backendDevice = requireOwnedDevice(id);
         if (req.getAnpr() != null && req.getAnpr() != backendDevice.isAnpr()) {
             throw new BadRequestException("Cihaz növü qeydiyyatdan sonra dəyişdirilə bilməz.");
@@ -99,7 +101,7 @@ public class DeviceController {
             backendDevice.setDoorRole(role);
             backendDevice.setAttendanceRoleSince(com.hic.util.AppTimeZone.now());
         }
-        if (backendDevice.isAnpr()) anprAreas.activatePair(backendDevice);
+        reconcileAnprPair(backendDevice);
         return ResponseEntity.ok(ApiResponse.success(deviceService.getById(id)));
     }
 
@@ -107,23 +109,25 @@ public class DeviceController {
     @Transactional
     @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
+        lockDeviceTenant();
         DeviceConfig backendDevice = requireOwnedDevice(id);
-        if (backendDevice.isAnpr()) anprAreas.lockTenant(backendDevice.getTenantId());
         try {
             deviceSyncService.deleteDevice(toIsapiId(backendDevice.getDeviceId()));
         } catch (Exception e) {
             // ISAPI delete may fail if device already removed there; still remove backend record
         }
         deviceConfigRepository.deleteById(id);
-        if (backendDevice.isAnpr()) anprAreas.deactivateIfLastCamera(backendDevice);
+        reconcileAnprPair(backendDevice);
         return ResponseEntity.ok(ApiResponse.success(null));
     }
 
     @PatchMapping("/{id}/enabled")
+    @Transactional
     @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<DeviceSyncDTO.DeviceConfigDTO>> updateEnabled(
             @PathVariable Long id,
             @RequestBody DeviceSyncDTO.DeviceEnabledDTO dto) {
+        lockDeviceTenant();
         DeviceConfig backendDevice = requireOwnedDevice(id);
         DeviceSyncDTO.DeviceConfigDTO isapiResult = deviceSyncService.updateEnabled(
                 toIsapiId(backendDevice.getDeviceId()), dto);
@@ -131,6 +135,7 @@ public class DeviceController {
         backendDevice.setOnline(isapiResult.isOnline());
         updateLastSuccessfulSync(backendDevice, isapiResult.getLastSyncTime());
         deviceConfigRepository.save(backendDevice);
+        reconcileAnprPair(backendDevice);
         return ResponseEntity.ok(ApiResponse.success(deviceService.getById(id)));
     }
 
@@ -282,6 +287,17 @@ public class DeviceController {
             return Long.valueOf(deviceId);
         } catch (NumberFormatException e) {
             throw new BadRequestException("Invalid deviceId format: " + deviceId);
+        }
+    }
+
+    private void lockDeviceTenant() {
+        Long tenant = TenantContext.getTenantId();
+        if (tenant != null) anprAreas.lockTenant(tenant);
+    }
+
+    private void reconcileAnprPair(DeviceConfig device) {
+        if (device.isAnpr() && device.getBranchId() != null) {
+            anprAreas.reconcilePair(device.getTenantId(), device.getBranchId());
         }
     }
 

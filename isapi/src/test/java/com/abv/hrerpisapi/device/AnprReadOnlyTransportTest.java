@@ -13,6 +13,40 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class AnprReadOnlyTransportTest {
     @Test
+    void confirmedRemovalSendsOnlyOneIdToDigestProtectedEndpoint() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var received = new AtomicReference<String>();
+        var endpoint = "/ISAPI/Traffic/channels/1/DelLicensePlateAuditData";
+        server.createContext(endpoint, request -> {
+            try (request) {
+                String auth = request.getRequestHeaders().getFirst("Authorization");
+                if (auth == null) {
+                    request.getResponseHeaders().set("WWW-Authenticate",
+                            "Digest realm=\"camera\", nonce=\"fixture\", qop=\"auth\"");
+                    request.sendResponseHeaders(401, -1);
+                } else {
+                    received.set(request.getRequestMethod() + " " + auth + "\n"
+                            + new String(request.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                    request.sendResponseHeaders(204, -1);
+                }
+            }
+        });
+        server.start();
+        try {
+            var client = new DigestHttpClient("http://127.0.0.1:" + server.getAddress().getPort(), "fixture", "fixture", true);
+            assertThatThrownBy(() -> client.put(endpoint + "?format=json", "application/json", "{}"))
+                    .isInstanceOf(IOException.class);
+            assertThat(received.get()).isNull();
+            assertThat(client.deleteConfirmedAnprPlateRecord("7").statusCode()).isEqualTo(204);
+            assertThat(received.get()).startsWith("PUT Digest ")
+                    .contains("uri=\"" + endpoint + "?format=json\"")
+                    .endsWith("{\"id\":[\"7\"],\"deleteAllEnabled\":false}");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void digestStatusUsesTheCompleteRequestTarget() throws Exception {
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         var authorization = new AtomicReference<String>();

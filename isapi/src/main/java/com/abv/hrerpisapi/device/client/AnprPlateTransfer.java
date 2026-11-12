@@ -27,6 +27,7 @@ import java.util.UUID;
 
 import static com.abv.hrerpisapi.device.DigestHttpClient.ANPR_PLATE_CAPABILITIES;
 import static com.abv.hrerpisapi.device.DigestHttpClient.ANPR_PLATE_SEARCH;
+import static com.abv.hrerpisapi.device.DigestHttpClient.ANPR_PLATE_DELETE_CAPABILITIES;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +38,7 @@ public class AnprPlateTransfer {
     private final DeviceTargetPolicy targets;
 
     public record Plan(String operation, String listType, String fingerprint) {}
+    public record RemovalPlan(String recordId, String listType, String fingerprint) {}
     record Prepared(ObjectNode record, Plan plan) {}
     record Search(Element match, Set<String> ids) {}
 
@@ -47,6 +49,59 @@ public class AnprPlateTransfer {
     public void apply(DeviceEntity device, String plate, String name, String fingerprint)
             throws IOException, InterruptedException {
         apply(client(device), plate, name, fingerprint);
+    }
+
+    public RemovalPlan previewRemoval(DeviceEntity device, String plate, String name)
+            throws IOException, InterruptedException {
+        return prepareRemoval(client(device), plate, name);
+    }
+
+    public void remove(DeviceEntity device, String plate, String name, String fingerprint)
+            throws IOException, InterruptedException {
+        remove(client(device), plate, name, fingerprint);
+    }
+
+    static void remove(DigestHttpClient client, String plate, String name, String fingerprint)
+            throws IOException, InterruptedException {
+        var plan = prepareRemoval(client, plate, name);
+        if (plan.fingerprint() == null || !plan.fingerprint().equals(fingerprint)) {
+            throw new IOException("Kamera və ya nömrə qeydi dəyişib. Yenidən yoxlayın.");
+        }
+        var response = JSON.readTree(ok(client.deleteConfirmedAnprPlateRecord(plan.recordId())));
+        if (response == null || !response.path("statusCode").isIntegralNumber()
+                || response.path("statusCode").intValue() != 1 || search(client, plate).match() != null) {
+            throw new IOException("Kamerada silinmə təsdiqlənmədi. Kamera siyahısını yenidən yoxlayın.");
+        }
+    }
+
+    static RemovalPlan prepareRemoval(DigestHttpClient client, String plate, String name)
+            throws IOException, InterruptedException {
+        if (plate == null || !plate.matches("[A-Z0-9]{2,32}") || name == null || name.isBlank()) {
+            throw new IOException("Əməkdaşın adı və avtomobil nömrəsi etibarlı olmalıdır.");
+        }
+        var info = xml(ok(client.get("/ISAPI/System/deviceInfo")), "DeviceInfo");
+        String serial = field(info, "serialNumber");
+        if (serial.isBlank()) throw new IOException("Kameranın kimliyini təsdiqləmək alınmadı.");
+        var match = search(client, plate).match();
+        if (match == null) return new RemovalPlan(null, null, null);
+        String id = field(match, "id");
+        String list = listType(match);
+        if (!"allowList".equals(list) || !name.equals(field(match, "name")) || id.length() > 16) {
+            throw new IOException("Kameradakı qeyd əməkdaşın icazə siyahısına uyğun gəlmir.");
+        }
+        var capabilities = JSON.readTree(ok(client.get(ANPR_PLATE_DELETE_CAPABILITIES)));
+        if (capabilities == null || capabilities.path("id").path("@size").asInt(0) < 1) {
+            throw new IOException("Kamera qeyd ID-si ilə silməni təsdiqləmədi.");
+        }
+        var fields = JSON.createObjectNode();
+        var children = match.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element field) {
+                if (fields.has(field.getLocalName())) throw new IOException("Kamera qeydi ziddiyyətli sahələr daşıyır.");
+                fields.put(field.getLocalName(), field.getTextContent());
+            }
+        }
+        return new RemovalPlan(id, list, hash(serial + "\n" + fields));
     }
 
     static void apply(DigestHttpClient client, String plate, String name, String fingerprint)

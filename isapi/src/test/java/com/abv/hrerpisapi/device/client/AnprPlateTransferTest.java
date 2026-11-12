@@ -19,6 +19,40 @@ class AnprPlateTransferTest {
     private static final String PLATE = "10AB123";
 
     @Test
+    void removalPreviewIsReadOnlyAndChangedRecordBlocksConfirmation() throws Exception {
+        var client = mock(DigestHttpClient.class);
+        var rows = new AtomicReference<>(row("7", PLATE, NAME, "whitelist"));
+        camera(client, rows);
+        var capabilities = http("{\"id\":{\"@size\":10000}}");
+        when(client.get(ANPR_PLATE_DELETE_CAPABILITIES)).thenReturn(capabilities);
+        var preview = AnprPlateTransfer.prepareRemoval(client, PLATE, NAME);
+        assertThat(preview.recordId()).isEqualTo("7");
+        assertThat(preview.listType()).isEqualTo("allowList");
+        rows.set(rows.get().replace("card-fixture", "other-card"));
+        assertThatThrownBy(() -> AnprPlateTransfer.remove(client, PLATE, NAME, preview.fingerprint()))
+                .isInstanceOf(IOException.class);
+        verify(client, never()).deleteConfirmedAnprPlateRecord(anyString());
+    }
+
+    @Test
+    void confirmedRemovalDeletesOnlyThePreviewedIdAndVerifiesAbsence() throws Exception {
+        var client = mock(DigestHttpClient.class);
+        var rows = new AtomicReference<>(row("7", PLATE, NAME, "whitelist"));
+        camera(client, rows);
+        var capabilities = http("{\"id\":{\"@size\":10000}}");
+        when(client.get(ANPR_PLATE_DELETE_CAPABILITIES)).thenReturn(capabilities);
+        var success = http("{\"statusCode\":1}");
+        when(client.deleteConfirmedAnprPlateRecord("7")).thenAnswer(call -> {
+            rows.set(row("8", "OTHER1", "Other", "whitelist"));
+            return success;
+        });
+        var preview = AnprPlateTransfer.prepareRemoval(client, PLATE, NAME);
+        AnprPlateTransfer.remove(client, PLATE, NAME, preview.fingerprint());
+        assertThat(AnprPlateTransfer.prepareRemoval(client, PLATE, NAME).recordId()).isNull();
+        verify(client).deleteConfirmedAnprPlateRecord("7");
+    }
+
+    @Test
     void addsOneRecordAfterConfirmationAndVerifiesItFromCamera() throws Exception {
         var client = mock(DigestHttpClient.class);
         var rows = new AtomicReference<>(row("1", "OTHER1", "Other", "whitelist"));

@@ -16,6 +16,15 @@ export interface CameraTransferPreview {
   listType: 'allowList' | 'blockList'
 }
 
+export interface CameraRemovalPreview {
+  token: string | null
+  endpoint: string
+  cameraName: string
+  plate: string
+  recordId: string | null
+  listType: 'allowList' | null
+}
+
 export interface TransportPassage {
   id: number
   plate?: string
@@ -35,6 +44,13 @@ export const transportApi = {
     client.post<{ data: VehiclePlate }>(`/employees/${employeeId}/vehicles`, { plate, effectiveFrom }),
   retireVehicle: (employeeId: number, vehicleId: number) =>
     client.delete(`/employees/${employeeId}/vehicles/${vehicleId}`),
+  retiredVehicles: (employeeId: number) =>
+    client.get<{ data: VehiclePlate[] }>(`/employees/${employeeId}/vehicles/retired`),
+  previewCameraRemoval: (employeeId: number, vehicleId: number, cameraId: number) =>
+    client.post<{ data: CameraRemovalPreview }>(
+      `/employees/${employeeId}/vehicles/${vehicleId}/camera-removal/${cameraId}/preview`),
+  confirmCameraRemoval: (employeeId: number, vehicleId: number, cameraId: number, token: string) =>
+    client.post(`/employees/${employeeId}/vehicles/${vehicleId}/camera-removal/${cameraId}/confirm`, { token, confirmed: true }),
   previewCameraTransfer: (employeeId: number, vehicleId: number, cameraId: number) =>
     client.post<{ data: CameraTransferPreview }>(
       `/employees/${employeeId}/vehicles/${vehicleId}/camera-transfer/preview`, { cameraId }),

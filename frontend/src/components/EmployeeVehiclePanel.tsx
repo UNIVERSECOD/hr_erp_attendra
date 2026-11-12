@@ -4,15 +4,23 @@ import { getApiErrorMessage } from '../utils/apiError'
 import { toast } from '../store/toastStore'
 import { todayInAppTimeZone } from '../utils/dateTime'
 import VehicleCameraTransferDialog from './VehicleCameraTransferDialog'
+import VehicleCameraRemovalDialog from './VehicleCameraRemovalDialog'
 
-export default function EmployeeVehiclePanel({ employeeId, readOnly = false }: { employeeId: number; readOnly?: boolean }) {
+export default function EmployeeVehiclePanel({ employeeId, readOnly = false, terminated = false }: {
+  employeeId: number
+  readOnly?: boolean
+  terminated?: boolean
+}) {
+  const canCleanUp = !readOnly || terminated
   const [vehicles, setVehicles] = useState<VehiclePlate[]>([])
+  const [retired, setRetired] = useState<VehiclePlate[]>([])
   const [plate, setPlate] = useState('')
   const [effectiveFrom, setEffectiveFrom] = useState('')
   const [busy, setBusy] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [transfer, setTransfer] = useState<VehiclePlate>()
+  const [removal, setRemoval] = useState<VehiclePlate>()
 
   useEffect(() => {
     let active = true
@@ -20,8 +28,13 @@ export default function EmployeeVehiclePanel({ employeeId, readOnly = false }: {
       .then(response => { if (active) setVehicles(response.data.data) })
       .catch(reason => { if (active) setError(getApiErrorMessage(reason, 'Nömrələr yüklənmədi.')) })
       .finally(() => { if (active) setLoading(false) })
+    if (canCleanUp) {
+      transportApi.retiredVehicles(employeeId)
+        .then(response => { if (active) setRetired(response.data.data) })
+        .catch(reason => { if (active) setError(getApiErrorMessage(reason, 'Bitmiş təyinatlar yüklənmədi.')) })
+    }
     return () => { active = false }
-  }, [employeeId])
+  }, [employeeId, canCleanUp])
 
   const save = async (vehicle?: VehiclePlate) => {
     if (!vehicle && !plate.trim()) {
@@ -34,14 +47,18 @@ export default function EmployeeVehiclePanel({ employeeId, readOnly = false }: {
       if (vehicle) {
         await transportApi.retireVehicle(employeeId, vehicle.id)
         setVehicles(current => current.filter(item => item.id !== vehicle.id))
+        setRetired(current => [vehicle, ...current.filter(item => item.plate !== vehicle.plate)])
+        setRemoval(vehicle)
       } else {
         const response = await transportApi.addVehicle(employeeId, plate, effectiveFrom || undefined)
         setPlate('')
         setEffectiveFrom('')
+        setRetired(current => current.filter(item => item.plate !== response.data.data.plate))
         setVehicles(current => [...current.filter(item => item.id !== response.data.data.id), response.data.data]
           .sort((left, right) => left.plate.localeCompare(right.plate)))
       }
-      toast.success(vehicle ? 'Nömrənin təyinatı bitirildi' : 'Nömrə təyin edildi')
+      if (vehicle) toast.success('Attendra təyinatı bitdi', 'Kamera qeydləri ayrıca yoxlanılır və təsdiqlə silinir.')
+      else toast.success('Nömrə təyin edildi')
     } catch (reason) {
       setError(getApiErrorMessage(reason, 'Nömrəni saxlamaq alınmadı.'))
     } finally {
@@ -57,11 +74,11 @@ export default function EmployeeVehiclePanel({ employeeId, readOnly = false }: {
       : <ul className="mb-3 divide-y divide-slate-100">
         {vehicles.map(vehicle => <li key={vehicle.id} className="flex items-center justify-between gap-2 py-2">
           <span className="font-mono">{vehicle.plate}</span>
-          {!readOnly && <div className="flex flex-wrap justify-end gap-1">
-            <button type="button" disabled={busy} onClick={() => setTransfer(vehicle)}
+          {canCleanUp && <div className="flex flex-wrap justify-end gap-1">
+            {!readOnly && !terminated && <button type="button" disabled={busy} onClick={() => setTransfer(vehicle)}
               className="rounded-lg border border-violet-200 px-2 py-1 text-sm text-violet-800 hover:bg-violet-50 disabled:opacity-50">
               Kameraya göndər
-            </button>
+            </button>}
             <button type="button" disabled={busy} onClick={() => void save(vehicle)}
             className="rounded-lg px-2 py-1 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50">
               Təyinatı bitir
@@ -69,7 +86,17 @@ export default function EmployeeVehiclePanel({ employeeId, readOnly = false }: {
           </div>}
         </li>)}
       </ul>}
-    {!readOnly && <form className="mt-3 flex flex-wrap items-end gap-2"
+    {canCleanUp && retired.length > 0 && <details className="mt-3 text-sm">
+      <summary className="cursor-pointer font-medium">Bitmiş nömrə təyinatları</summary>
+      <ul className="mt-1 divide-y divide-slate-100">
+        {retired.map(vehicle => <li key={vehicle.id} className="flex items-center justify-between gap-2 py-2">
+          <span className="font-mono">{vehicle.plate}</span>
+          <button type="button" disabled={busy} onClick={() => setRemoval(vehicle)}
+            className="rounded-lg border border-slate-300 px-2 py-1">Kamera qeydlərini yoxla</button>
+        </li>)}
+      </ul>
+    </details>}
+    {!readOnly && !terminated && <form className="mt-3 flex flex-wrap items-end gap-2"
       onSubmit={event => { event.preventDefault(); void save() }}>
       <label className="flex-1 text-sm text-slate-700">Avtomobil nömrəsi
         <input value={plate} onChange={event => setPlate(event.target.value)} maxLength={32}
@@ -86,5 +113,7 @@ export default function EmployeeVehiclePanel({ employeeId, readOnly = false }: {
     {error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
     {transfer && <VehicleCameraTransferDialog employeeId={employeeId} vehicle={transfer}
       onClose={() => setTransfer(undefined)} />}
+    {removal && <VehicleCameraRemovalDialog employeeId={employeeId} vehicle={removal}
+      onClose={() => setRemoval(undefined)} />}
   </section>
 }

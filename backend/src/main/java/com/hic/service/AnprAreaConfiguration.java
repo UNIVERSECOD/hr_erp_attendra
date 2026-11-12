@@ -37,7 +37,6 @@ public class AnprAreaConfiguration {
         if (existing != null && !Objects.equals(existing.getBranchId(), area)) {
             throw new BadRequestException("ANPR kameranın ərazisini dəyişmək üçün onu yenidən qeydiyyatdan keçirin.");
         }
-        lockTenant(tenant);
         String normalized = com.hic.util.DeviceAddress.normalize(endpoint);
         for (DeviceConfig camera : devices.findByTenantId(tenant)) {
             if (existing != null && Objects.equals(existing.getId(), camera.getId())) continue;
@@ -59,29 +58,38 @@ public class AnprAreaConfiguration {
         }
     }
 
-    public void activatePair(DeviceConfig camera) {
-        long count = devices.findByTenantIdAndBranchId(camera.getTenantId(), camera.getBranchId()).stream()
-                .filter(DeviceConfig::isAnpr).count();
-        if (count == 2) {
+    /** The caller holds the tenant lock in the transaction that changed the camera. */
+    public void reconcilePair(long tenant, long area) {
+        var active = devices.findByTenantIdAndBranchId(tenant, area).stream()
+                .filter(device -> device.isAnpr() && "ACTIVE".equals(device.getStatus()))
+                .toList();
+        boolean complete = active.size() == 2
+                && active.stream().filter(device -> "ENTRY".equals(device.getDoorRole())).count() == 1
+                && active.stream().filter(device -> "EXIT".equals(device.getDoorRole())).count() == 1
+                && active.stream().allMatch(device -> validBridgeId(device.getDeviceId()))
+                && Long.parseLong(active.get(0).getDeviceId()) != Long.parseLong(active.get(1).getDeviceId());
+        LocalDate effectiveDate = AppTimeZone.today().plusDays(1);
+        if (complete) {
             jdbc.update("""
                     INSERT INTO anpr_attendance_area_periods (tenant_id, area_id, starts_on)
                     SELECT ?, ?, ? WHERE NOT EXISTS (
                         SELECT 1 FROM anpr_attendance_area_periods WHERE tenant_id = ? AND area_id = ? AND ends_on IS NULL
                     )
                     ON CONFLICT (tenant_id, area_id, starts_on) DO UPDATE SET ends_on = NULL
-                    """, camera.getTenantId(), camera.getBranchId(), AppTimeZone.today().plusDays(1),
-                    camera.getTenantId(), camera.getBranchId());
-        }
-    }
-
-    public void deactivateIfLastCamera(DeviceConfig removed) {
-        boolean anotherCamera = devices.findByTenantIdAndBranchId(removed.getTenantId(), removed.getBranchId())
-                .stream().anyMatch(device -> device.isAnpr() && !Objects.equals(device.getId(), removed.getId()));
-        if (!anotherCamera) {
+                    """, tenant, area, effectiveDate, tenant, area);
+        } else {
             jdbc.update("""
                     UPDATE anpr_attendance_area_periods SET ends_on = GREATEST(starts_on, ?)
                     WHERE tenant_id = ? AND area_id = ? AND ends_on IS NULL
-                    """, AppTimeZone.today().plusDays(1), removed.getTenantId(), removed.getBranchId());
+                    """, effectiveDate, tenant, area);
+        }
+    }
+
+    private static boolean validBridgeId(String value) {
+        try {
+            return Long.parseLong(value) > 0;
+        } catch (NumberFormatException invalid) {
+            return false;
         }
     }
 }

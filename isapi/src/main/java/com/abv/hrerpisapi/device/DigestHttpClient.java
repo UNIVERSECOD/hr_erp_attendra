@@ -1,5 +1,7 @@
 package com.abv.hrerpisapi.device;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -19,6 +21,8 @@ public class DigestHttpClient {
     public static final String ANPR_PLATE_RECORD = "/ISAPI/Traffic/channels/1/licensePlateAuditData/record?format=json";
     public static final String ANPR_PLATE_CAPABILITIES = "/ISAPI/Traffic/channels/1/licensePlateAuditData/record/capabilities?format=json";
     public static final String ANPR_PLATE_SEARCH = "/ISAPI/Traffic/channels/1/searchLPListAudit";
+    private static final String ANPR_PLATE_DELETE = "/ISAPI/Traffic/channels/1/DelLicensePlateAuditData";
+    public static final String ANPR_PLATE_DELETE_CAPABILITIES = ANPR_PLATE_DELETE + "/capabilities?format=json";
     private static final int MAX_CAMERA_RESPONSE_BYTES = 8 * 1024 * 1024;
     private final HttpClient client;
     private final String baseUrl;   // e.g. http://192.168.0.200:8080
@@ -406,7 +410,8 @@ public class DigestHttpClient {
 
     static boolean isCameraRead(String method, String path) {
         return ("GET".equals(method) && ("/ISAPI/System/deviceInfo".equals(path)
-                        || "/ISAPI/System/deviceInfo?format=json".equals(path) || ANPR_PLATE_CAPABILITIES.equals(path)))
+                        || "/ISAPI/System/deviceInfo?format=json".equals(path) || ANPR_PLATE_CAPABILITIES.equals(path)
+                        || ANPR_PLATE_DELETE_CAPABILITIES.equals(path)))
                 || ("POST".equals(method) && ("/ISAPI/ContentMgmt/search".equals(path)
                         || "/ISAPI/Intelligent/vehicleRecognition/Search/channels/1".equals(path)
                         || ANPR_PLATE_SEARCH.equals(path)));
@@ -415,6 +420,15 @@ public class DigestHttpClient {
     public HttpResponse<String> putConfirmedAnprPlateRecord(String json) throws IOException, InterruptedException {
         if (!cameraReadOnly) throw new IOException("An ANPR camera is required");
         return sendText("PUT", ANPR_PLATE_RECORD, "application/json; charset=UTF-8", json);
+    }
+
+    public HttpResponse<String> deleteConfirmedAnprPlateRecord(String recordId) throws IOException, InterruptedException {
+        if (!cameraReadOnly) throw new IOException("ANPR camera client required");
+        if (recordId == null || recordId.isBlank() || recordId.length() > 16) throw new IOException("Invalid record ID");
+        var body = new ObjectMapper().createObjectNode();
+        body.putArray("id").add(recordId);
+        body.put("deleteAllEnabled", false);
+        return sendText("PUT", ANPR_PLATE_DELETE + "?format=json", "application/json; charset=UTF-8", body.toString());
     }
 
     static String requestTarget(URI uri) {
