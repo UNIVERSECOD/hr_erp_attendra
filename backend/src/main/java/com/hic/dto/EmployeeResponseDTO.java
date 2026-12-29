@@ -21,6 +21,7 @@ public class EmployeeResponseDTO {
     private String mobilePhone;
     private String email;
     private String finNumber;
+    private String personalCode;
     private String faceId;
     private String faceImageUrl;
     private String cardId;

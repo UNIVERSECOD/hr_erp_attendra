@@ -379,15 +379,45 @@ class DoorAttendanceSyncServiceTest {
         var current = punch("1001", 101L, day.atTime(9, 0));
         when(attendanceLogSyncService.getAttendanceLogs(eq(101L), isNull(), any(), any(), eq(0), anyInt()))
                 .thenReturn(List.of(old, current));
-        when(combinedDeviceAttendanceService.accept(1L, employee, 7L, current))
+        when(combinedDeviceAttendanceService.accept(1L, employee, 7L, current, false))
                 .thenReturn(new CombinedDeviceAttendanceService.Result(true, false, false));
         var result = doorAttendanceSyncService.syncAllDevices(day.atStartOfDay(), day.plusDays(1).atStartOfDay(), 100);
         assertThat(result.getCreatedLogs()).isEqualTo(1);
         assertThat(result.getRecalculatedDays()).isEqualTo(1);
-        verify(combinedDeviceAttendanceService, never()).accept(1L, employee, 7L, old);
+        verify(combinedDeviceAttendanceService, never()).accept(1L, employee, 7L, old, false);
         verify(attendanceCalculationService).calculateForDay(5L, day);
         verify(attendanceService).generateDailySummary(5L, day);
         verify(attendanceLogRepository, never()).save(any());
+    }
+
+    @Test
+    void importOnlyProjectsMatchedPeopleOnSelectedDeviceAndProtectsManualDays() {
+        var device = device(10L, "101", "BOTH");
+        device.setBranchId(7L);
+        var day = LocalDate.of(2026, 10, 1);
+        device.setAttendanceRoleSince(day.plusMonths(1).atStartOfDay());
+        var other = device(11L, "102", "BOTH");
+        var employee = employee(5L, "1001");
+        var first = punch("1001", 101L, day.atTime(8, 0));
+        var manualDay = punch("1001", 101L, day.plusDays(1).atTime(9, 0));
+        var unknown = punch("5", 101L, day.atTime(17, 0));
+        when(deviceConfigRepository.findByTenantId(1L)).thenReturn(List.of(device, other));
+        when(employeeRepository.findByTenantIdAndId(1L, 5L)).thenReturn(Optional.of(employee));
+        when(attendanceLogSyncService.getAttendanceLogs(eq(101L), isNull(), any(), any(), eq(0), anyInt()))
+                .thenReturn(List.of(first, manualDay, unknown));
+        when(attendanceLogRepository.hasManualSessionOnDay(eq(1L), eq(5L), any(), any()))
+                .thenAnswer(call -> day.plusDays(1).atStartOfDay().equals(call.getArgument(2)));
+        when(combinedDeviceAttendanceService.accept(1L, employee, 7L, first, true))
+                .thenReturn(new CombinedDeviceAttendanceService.Result(true, false, false));
+        var selected = new DeviceImportHistoryService.ImportedDevice(101L, 7L, "BOTH",
+                device.getAttendanceRoleSince(), true, java.util.Map.of("1001", 5L));
+        var result = doorAttendanceSyncService.syncImportedDevices(day.atStartOfDay(),
+                day.plusMonths(1).atStartOfDay(), java.util.Map.of(10L, selected));
+        assertThat(result.getCreatedLogs()).isOne();
+        assertThat(result.getUnresolvedEmployeeNos()).containsExactly("5");
+        verify(combinedDeviceAttendanceService, never()).accept(1L, employee, 7L, manualDay, true);
+        verify(attendanceLogSyncService, never()).getAttendanceLogs(eq(102L), any(), any(), any(), anyInt(), anyInt());
+        verify(attendanceLogRepository, never()).findByTenantIdAndCheckOutTimeIsNullOrderByCheckInTimeDesc(1L);
     }
 
     private void stubDevicesAndEmployee(DeviceConfig entryDevice, DeviceConfig exitDevice, Employee employee) {

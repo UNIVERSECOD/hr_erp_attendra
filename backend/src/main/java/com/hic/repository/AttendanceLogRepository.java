@@ -28,6 +28,13 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
             @Param("employeeId") Long employeeId, @Param("start") LocalDateTime start);
 
     // Tenant-aware methods
+    @Query("""
+            select count(a) > 0 from AttendanceLog a where a.tenantId = :tenantId and a.employeeId = :employeeId
+              and a.manualOverride = true and a.checkInTime < :end
+              and (a.checkInTime >= :start or a.checkOutTime > :start)
+            """)
+    boolean hasManualSessionOnDay(@Param("tenantId") Long tenantId, @Param("employeeId") Long employeeId,
+            @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
     java.util.Optional<AttendanceLog> findByTenantIdAndEmployeeIdAndCombinedAreaIdAndCombinedWorkDate(
             Long tenantId, Long employeeId, Long areaId, java.time.LocalDate workDate);
 

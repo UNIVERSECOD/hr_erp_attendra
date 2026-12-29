@@ -39,23 +39,10 @@ public class AcsIngestService {
 
     @Transactional
     public void ingest(DeviceEntity device, ParsedAcsEvent event) {
-        // Duplicate guard
-        if (rawEventRepo.existsByDeviceIdAndSerialNo(device.getId(), event.serialNo())) {
-            log.debug("Duplicate event ignored: device={} serialNo={}", device.getId(), event.serialNo());
-            return;
-        }
-
-        // 1) Persist raw event
-        AcsRawEventEntity raw = new AcsRawEventEntity();
-        raw.setDeviceId(device.getId());
-        raw.setSerialNo(event.serialNo());
-        raw.setEventTime(event.eventTime());
-        raw.setMajorEventType(event.majorEventType());
-        raw.setSubEventType(event.subEventType());
-        raw.setEmployeeNoString(event.employeeNoString());
-        raw.setCardNo(event.cardNo());
-        raw.setRawJson(event.rawJson());
-        rawEventRepo.save(raw);
+        // The live stream and a backfill may deliver the same event concurrently.
+        var rawId = rawEventRepo.insertIfNew(device.getId(), event.serialNo(), event.eventTime(),
+                event.majorEventType(), event.subEventType(), event.employeeNoString(), event.cardNo(), event.rawJson());
+        if (rawId.isEmpty()) return;
 
         // 2) Resolve employee identity
         String employeeNo = identityService.resolve(device, event.employeeNoString(), event.cardNo());
@@ -66,7 +53,7 @@ public class AcsIngestService {
         // 3) Route to correct table
         if (major == 5 && SUCCESS_MINORS.contains(minor)) {
             AttendancePunchEntity punch = new AttendancePunchEntity();
-            punch.setRawEventId(raw.getId());
+            punch.setRawEventId(rawId.get());
             punch.setDeviceId(device.getId());
             punch.setEmployeeNo(employeeNo);
             punch.setPunchTime(event.eventTime());
@@ -75,7 +62,7 @@ public class AcsIngestService {
 
         } else if (major == 5 && FAILED_MINORS.contains(minor)) {
             AcsFailedAttemptEntity fail = new AcsFailedAttemptEntity();
-            fail.setRawEventId(raw.getId());
+            fail.setRawEventId(rawId.get());
             fail.setDeviceId(device.getId());
             fail.setIdentity(buildIdentity(employeeNo, event));
             fail.setSubEventType(minor);
@@ -85,21 +72,7 @@ public class AcsIngestService {
         }
 
         // 4) Advance cursor
-        DeviceCursorEntity cursor = cursorRepo.findById(device.getId()).orElseGet(() -> {
-            DeviceCursorEntity c = new DeviceCursorEntity();
-            c.setDeviceId(device.getId());
-            return c;
-        });
-
-        if (cursor.getLastSerialNo() == null || event.serialNo() > cursor.getLastSerialNo()) {
-            cursor.setLastSerialNo(event.serialNo());
-        }
-        if (event.eventTime() != null
-                && (cursor.getLastEventTime() == null
-                || event.eventTime().isAfter(cursor.getLastEventTime()))) {
-            cursor.setLastEventTime(event.eventTime());
-        }
-        cursorRepo.save(cursor);
+        cursorRepo.advance(device.getId(), event.serialNo(), event.eventTime());
     }
 
     private String buildIdentity(String employeeNo, ParsedAcsEvent event) {

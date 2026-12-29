@@ -85,11 +85,11 @@ class HikDeviceUserImportServiceTest {
     @Test
     void importUsersFromBranch_createsPrefixedEmployee_mergesDevices_skipsConflict() {
         Branch branch = branch(10L, "Baku", "BAK");
-        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch));
 
         DeviceConfig entry = device(1L, "101", "Entry", "10.0.0.1", 10L);
         DeviceConfig exit = device(2L, "102", "Exit", "10.0.0.2", 10L);
-        when(deviceConfigRepository.findByBranchId(10L)).thenReturn(List.of(entry, exit));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(List.of(entry, exit));
 
         when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/from-device"),
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
@@ -160,9 +160,9 @@ class HikDeviceUserImportServiceTest {
     @Test
     void importUsersFromBranch_doesNotRelinkOrResyncTerminatedEmployee() {
         Branch branch = branch(10L, "Baku", "BAK");
-        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch));
         DeviceConfig entry = device(1L, "101", "Entry", "10.0.0.1", 10L);
-        when(deviceConfigRepository.findByBranchId(10L)).thenReturn(List.of(entry));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(List.of(entry));
 
         when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/from-device"),
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
@@ -175,6 +175,7 @@ class HikDeviceUserImportServiceTest {
 
         Employee terminated = new Employee();
         terminated.setId(50L);
+        terminated.setBranchId(10L);
         terminated.setTenantId(1L);
         terminated.setEmployeeId("BAK-1001");
         terminated.setDeviceEmployeeNo("1001");
@@ -199,9 +200,9 @@ class HikDeviceUserImportServiceTest {
     @Test
     void importUsersFromBranch_syncsFaceWhenFpidMatchesDeviceEmployeeNo() {
         Branch branch = branch(10L, "Baku", "BAK");
-        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch));
         DeviceConfig entry = device(1L, "101", "Entry", "10.0.0.1", 10L);
-        when(deviceConfigRepository.findByBranchId(10L)).thenReturn(List.of(entry));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(List.of(entry));
 
         when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/from-device"),
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
@@ -218,6 +219,11 @@ class HikDeviceUserImportServiceTest {
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
                 .thenReturn(ResponseEntity.ok("""
                         {"employeeNo":"1001","status":"SUCCESS","imageBase64":"AQID"}
+                        """));
+        when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/faces/1002/download"),
+                eq(HttpMethod.GET), eq(null), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("""
+                        {"employeeNo":"1002","status":"SUCCESS","imageBase64":"BAUG"}
                         """));
 
         when(employeeRepository.findByTenantIdAndEmployeeIdIgnoreCase(eq(1L), anyString()))
@@ -240,29 +246,34 @@ class HikDeviceUserImportServiceTest {
         when(employeeDeviceAccessRepository.existsByEmployeeIdAndDeviceConfigId(anyLong(), anyLong()))
                 .thenReturn(false);
         java.util.concurrent.atomic.AtomicBoolean faceSavedFor50 = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicBoolean faceSavedFor51 = new java.util.concurrent.atomic.AtomicBoolean(false);
         when(employeeFaceImageService.hasFaceImage(50L)).thenAnswer(inv -> faceSavedFor50.get());
-        when(employeeFaceImageService.hasFaceImage(51L)).thenReturn(false);
+        when(employeeFaceImageService.hasFaceImage(51L)).thenAnswer(inv -> faceSavedFor51.get());
         org.mockito.Mockito.doAnswer(inv -> {
             faceSavedFor50.set(true);
-            return null;
-        }).when(employeeFaceImageService).saveFaceImageBytes(eq(50L), any(byte[].class), eq("jpg"));
+            return true;
+        }).when(employeeFaceImageService).saveImportedFaceIfAbsent(eq(50L), any(byte[].class));
+        org.mockito.Mockito.doAnswer(inv -> {
+            faceSavedFor51.set(true);
+            return true;
+        }).when(employeeFaceImageService).saveImportedFaceIfAbsent(eq(51L), any(byte[].class));
 
         DeviceEmployeeImportDTO.ImportResult result = service.importUsersFromBranch(
                 new DeviceEmployeeImportDTO.ImportRequest(10L, null, false));
 
         assertThat(result.getCreated()).isEqualTo(2);
-        assertThat(result.getFacesSynced()).isEqualTo(1);
-        assertThat(result.getFacesSkippedNoMatch()).isEqualTo(1);
-        verify(employeeFaceImageService).saveFaceImageBytes(eq(50L), any(byte[].class), eq("jpg"));
-        verify(employeeFaceImageService, never()).saveFaceImageBytes(eq(51L), any(byte[].class), anyString());
+        assertThat(result.getFacesSynced()).isEqualTo(2);
+        assertThat(result.getFacesSkippedNoMatch()).isZero();
+        verify(employeeFaceImageService).saveImportedFaceIfAbsent(eq(50L), any(byte[].class));
+        verify(employeeFaceImageService).saveImportedFaceIfAbsent(eq(51L), any(byte[].class));
     }
 
     @Test
     void importUsersFromBranch_crossBranchSamePerson_linksAccessOnly() {
         Branch branch = branch(20L, "Ganja", "GAN");
-        when(branchRepository.findById(20L)).thenReturn(Optional.of(branch));
+        when(branchRepository.findByIdAndTenantId(20L, 1L)).thenReturn(Optional.of(branch));
         DeviceConfig entry = device(5L, "201", "Entry", "10.0.1.1", 20L);
-        when(deviceConfigRepository.findByBranchId(20L)).thenReturn(List.of(entry));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 20L)).thenReturn(List.of(entry));
 
         when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), eq(null), eq(String.class)))
                 .thenAnswer(inv -> {
@@ -316,11 +327,31 @@ class HikDeviceUserImportServiceTest {
     }
 
     @Test
+    void differentTerminalNumberCannotReuseAnExistingHrCodeForPhotosOrHistory() {
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch(10L, "QA", "QA")));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(
+                List.of(device(1L, "101", "QA", "127.0.0.1", 10L)));
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), eq(null), eq(String.class))).thenAnswer(call ->
+                ResponseEntity.ok(call.<String>getArgument(0).endsWith("users/from-device")
+                        ? "[{\"employeeNo\":\"701\",\"name\":\"QA Person\"}]" : "[]"));
+        Employee existing = new Employee();
+        existing.setId(19L);
+        existing.setBranchId(10L);
+        existing.setDeviceEmployeeNo("702");
+        when(employeeRepository.findByTenantIdAndEmployeeIdIgnoreCase(1L, "QA-701")).thenReturn(Optional.of(existing));
+        var result = service.importUsersFromBranch(new DeviceEmployeeImportDTO.ImportRequest(10L, null, false));
+        assertThat(result.getErrors()).isOne();
+        assertThat(result.getMatchedEmployeesByDevice()).isEmpty();
+        verify(employeeDeviceAccessRepository, never()).save(any());
+        verify(employeeFaceImageService, never()).saveImportedFaceIfAbsent(any(), any());
+    }
+
+    @Test
     void importUsersFromBranch_reportsDeviceFailure_continues() {
-        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch(10L, "Baku", "BAK")));
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch(10L, "Baku", "BAK")));
         DeviceConfig a = device(1L, "101", "A", "10.0.0.1", 10L);
         DeviceConfig b = device(2L, "102", "B", "10.0.0.2", 10L);
-        when(deviceConfigRepository.findByBranchId(10L)).thenReturn(List.of(a, b));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(List.of(a, b));
 
         when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/from-device"),
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
@@ -346,10 +377,10 @@ class HikDeviceUserImportServiceTest {
 
     @Test
     void importUsersFromBranch_missingStoredPassword_doesNotTryEmptyCredential() {
-        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch(10L, "Baku", "BAK")));
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch(10L, "Baku", "BAK")));
         DeviceConfig device = device(1L, "101", "Entry", "10.0.0.1", 10L);
         device.setPasswordEncrypted(null);
-        when(deviceConfigRepository.findByBranchId(10L)).thenReturn(List.of(device));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(List.of(device));
         when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/from-device"),
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
                 .thenThrow(new RuntimeException("bridge unavailable"));
@@ -367,11 +398,11 @@ class HikDeviceUserImportServiceTest {
     @Test
     void importUsersFromBranch_writesMissingPersonToSiblingBranchDevice() {
         Branch branch = branch(10L, "Baku", "BAK");
-        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch));
 
         DeviceConfig entry = device(1L, "101", "Entry", "10.0.0.1", 10L);
         DeviceConfig exit = device(2L, "102", "Exit", "10.0.0.2", 10L);
-        when(deviceConfigRepository.findByBranchId(10L)).thenReturn(List.of(entry, exit));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(List.of(entry, exit));
 
         when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/from-device"),
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
@@ -401,7 +432,7 @@ class HikDeviceUserImportServiceTest {
             e.setId(77L);
             return e;
         });
-        when(employeeRepository.findById(77L)).thenAnswer(inv -> {
+        when(employeeRepository.findByTenantIdAndId(1L, 77L)).thenAnswer(inv -> {
             Employee e = new Employee();
             e.setId(77L);
             e.setEmployeeId("BAK-1001");
@@ -443,11 +474,11 @@ class HikDeviceUserImportServiceTest {
     @Test
     void importUsersFromBranch_faceAlreadyOnSiblingDevice_doesNotFailImport() throws Exception {
         Branch branch = branch(10L, "Baku", "BAK");
-        when(branchRepository.findById(10L)).thenReturn(Optional.of(branch));
+        when(branchRepository.findByIdAndTenantId(10L, 1L)).thenReturn(Optional.of(branch));
 
         DeviceConfig entry = device(1L, "101", "Entry", "10.0.0.1", 10L);
         DeviceConfig exit = device(2L, "102", "Exit", "10.0.0.2", 10L);
-        when(deviceConfigRepository.findByBranchId(10L)).thenReturn(List.of(entry, exit));
+        when(deviceConfigRepository.findByTenantIdAndBranchId(1L, 10L)).thenReturn(List.of(entry, exit));
 
         when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/from-device"),
                 eq(HttpMethod.GET), eq(null), eq(String.class)))
@@ -477,7 +508,7 @@ class HikDeviceUserImportServiceTest {
             e.setId(77L);
             return e;
         });
-        when(employeeRepository.findById(77L)).thenAnswer(inv -> {
+        when(employeeRepository.findByTenantIdAndId(1L, 77L)).thenAnswer(inv -> {
             Employee e = new Employee();
             e.setId(77L);
             e.setEmployeeId("BAK-1001");

@@ -71,7 +71,7 @@ import java.util.Set;
  * fields but link missing device access. Faces are only taken from devices the employee
  * is linked to.
  *
- * <p>Optional post-step ({@code writeToOtherBranchDevices}, default on): after import,
+ * <p>Optional post-step ({@code writeToOtherBranchDevices}, opt-in): after import,
  * persons found on any scanned device are also written to sibling devices of the same
  * branch (user record + face when a profile image exists).
  */
@@ -104,39 +104,23 @@ public class HikDeviceUserImportService {
     // Public API
     // -------------------------------------------------------------------------
 
-    public HikUserInfoSearchDTO.ImportResultDTO importUsersFromDevice(Long deviceConfigId) {
-        DeviceConfig device = deviceConfigRepository.findById(deviceConfigId)
-                .orElseThrow(() -> new ResourceNotFoundException("DeviceConfig", deviceConfigId));
-        if (device.getBranchId() == null) {
-            throw new BadRequestException("Device is not assigned to a branch");
-        }
-        DeviceEmployeeImportDTO.ImportRequest request = new DeviceEmployeeImportDTO.ImportRequest(
-                device.getBranchId(), List.of(deviceConfigId), null);
-        DeviceEmployeeImportDTO.ImportResult result = importUsersFromBranch(request);
-        return new HikUserInfoSearchDTO.ImportResultDTO(
-                result.getTotalFetched(),
-                result.getCreated(),
-                result.getSkippedExisting() + result.getSkippedConflict(),
-                result.getErrors(),
-                result.getMessage());
-    }
-
     @Transactional
     public DeviceEmployeeImportDTO.ImportResult importUsersFromBranch(DeviceEmployeeImportDTO.ImportRequest request) {
         if (request == null || request.getBranchId() == null) {
             throw new BadRequestException("branchId is required");
         }
         Long branchId = request.getBranchId();
-        Branch branch = branchRepository.findById(branchId)
+        Long tenantId = TenantContext.getTenantId();
+        if (tenantId == null) throw new BadRequestException("Şirkət məlumatı tələb olunur.");
+        Branch branch = branchRepository.findByIdAndTenantId(branchId, tenantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Branch", branchId));
 
-        List<DeviceConfig> branchDevices = deviceConfigRepository.findByBranchId(branchId);
+        List<DeviceConfig> branchDevices = deviceConfigRepository.findByTenantIdAndBranchId(tenantId, branchId);
         if (branchDevices.isEmpty()) {
             throw new BadRequestException("No devices found for branch " + branchId);
         }
 
         List<DeviceConfig> devices = selectDevices(branchDevices, request.getDeviceConfigIds(), branchId);
-        Long tenantId = resolveTenantId(devices);
         String branchPrefix = resolveBranchPrefix(branch);
 
         DeviceEmployeeImportDTO.ImportResult result = new DeviceEmployeeImportDTO.ImportResult();
@@ -177,6 +161,12 @@ public class HikDeviceUserImportService {
         for (AggregatedPerson person : byEmployeeNo.values()) {
             try {
                 persistAggregated(person, tenantId, branchId, branchPrefix, result);
+                if (person.employeePk != null) {
+                    for (Long deviceId : person.deviceConfigIds) {
+                        result.getMatchedEmployeesByDevice().computeIfAbsent(deviceId, id -> new LinkedHashMap<>())
+                                .put(person.employeeNo.toUpperCase(Locale.ROOT), person.employeePk);
+                    }
+                }
             } catch (Exception ex) {
                 log.error("Failed to persist imported person {}: {}", person.employeeNo, ex.getMessage(), ex);
                 result.setErrors(result.getErrors() + 1);
@@ -185,6 +175,13 @@ public class HikDeviceUserImportService {
                         new ArrayList<>(person.deviceConfigIds)));
             }
         }
+
+        Set<Long> employeesWithExistingFace = byEmployeeNo.values().stream()
+                .filter(person -> !person.conflict && person.employeePk != null)
+                .map(person -> person.employeePk)
+                .filter(employeeFaceImageService::hasFaceImage)
+                .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
+        result.setFacesSkippedExisting(employeesWithExistingFace.size());
 
         // After employees exist (or are linked), pull FDLib faces from each successful device
         // and associate them by FPID ↔ device employeeNo. Never assign a face without a match.
@@ -215,23 +212,22 @@ public class HikDeviceUserImportService {
             if (person.conflict || person.employeePk == null) {
                 continue;
             }
-            if (!employeeFaceImageService.hasFaceImage(person.employeePk)) {
+            if (person.faceNotFound && !person.faceReadFailed && !employeeFaceImageService.hasFaceImage(person.employeePk)) {
                 stillWithoutFace++;
             }
         }
         result.setFacesSkippedNoMatch(stillWithoutFace);
 
-        boolean writeToOthers = request.getWriteToOtherBranchDevices() == null
-                || Boolean.TRUE.equals(request.getWriteToOtherBranchDevices());
+        boolean writeToOthers = Boolean.TRUE.equals(request.getWriteToOtherBranchDevices());
         if (writeToOthers) {
             writePersonsToOtherBranchDevices(branchDevices, byEmployeeNo, result);
         }
 
         result.setMessage(String.format(
-                "Import complete: branch=%s prefix=%s devices=%d failedDevices=%d fetched=%d unique=%d created=%d skippedExisting=%d crossBranchLinked=%d skippedConflict=%d accessLinked=%d facesSynced=%d facesSkippedExisting=%d facesSkippedNoMatch=%d facesFailed=%d writtenToOther=%d alreadyOnOther=%d otherWriteFailed=%d facesOther=%d facesOtherFailed=%d errors=%d",
+                "Import complete: branch=%s prefix=%s devices=%d failedDevices=%d fetched=%d unique=%d created=%d skippedExisting=%d skippedTerminated=%d crossBranchLinked=%d skippedConflict=%d accessLinked=%d facesSynced=%d facesSkippedExisting=%d facesSkippedNoMatch=%d facesFailed=%d writtenToOther=%d alreadyOnOther=%d otherWriteFailed=%d facesOther=%d facesOtherFailed=%d errors=%d",
                 branch.getName(), branchPrefix, result.getDevicesScanned(), result.getDevicesFailed(),
                 result.getTotalFetched(), result.getUniquePersons(), result.getCreated(),
-                result.getSkippedExisting(), result.getCrossBranchLinked(), result.getSkippedConflict(),
+                result.getSkippedExisting(), result.getSkippedTerminated(), result.getCrossBranchLinked(), result.getSkippedConflict(),
                 result.getAccessLinked(), result.getFacesSynced(), result.getFacesSkippedExisting(),
                 result.getFacesSkippedNoMatch(), result.getFacesFailed(),
                 result.getWrittenToOtherDevices(), result.getAlreadyOnOtherDevices(),
@@ -255,7 +251,7 @@ public class HikDeviceUserImportService {
             allowed.add(d.getId());
         }
         List<DeviceConfig> selected = new ArrayList<>();
-        for (Long id : requestedIds) {
+        for (Long id : new LinkedHashSet<>(requestedIds)) {
             if (id == null) continue;
             if (!allowed.contains(id)) {
                 throw new BadRequestException("Device " + id + " does not belong to branch " + branchId);
@@ -428,6 +424,7 @@ public class HikDeviceUserImportService {
             result.setSkippedExisting(result.getSkippedExisting() + 1);
             Employee existing = sameBranchExisting.get();
             if (Employee.EmploymentStatus.TERMINATED.equals(existing.getEmploymentStatus())) {
+                result.setSkippedTerminated(result.getSkippedTerminated() + 1);
                 log.info("Skipping terminated employee during device import: employeeId={} deviceEmployeeNo={}",
                         existing.getEmployeeId(), person.employeeNo);
                 return;
@@ -446,6 +443,7 @@ public class HikDeviceUserImportService {
             Employee existing = crossBranchSamePerson.get();
             if (Employee.EmploymentStatus.TERMINATED.equals(existing.getEmploymentStatus())) {
                 result.setSkippedExisting(result.getSkippedExisting() + 1);
+                result.setSkippedTerminated(result.getSkippedTerminated() + 1);
                 log.info("Skipping terminated cross-branch employee during device import: employeeId={} deviceEmployeeNo={}",
                         existing.getEmployeeId(), person.employeeNo);
                 return;
@@ -498,14 +496,22 @@ public class HikDeviceUserImportService {
             return;
         }
 
-        Map<String, String> faceUrlByFpid = fetchFaceIndexFromDevice(isapiId);
+        Map<String, String> faceUrlByFpid;
+        try {
+            faceUrlByFpid = fetchFaceIndexFromDevice(isapiId);
+        } catch (RuntimeException ex) {
+            // Some terminals support exact FPID search but cannot enumerate the face library.
+            log.warn("Face index unavailable for deviceConfigId={}, using individual lookup", device.getId());
+            faceUrlByFpid = Map.of();
+        }
         status.setFaceCount(faceUrlByFpid.size());
         if (faceUrlByFpid.isEmpty()) {
-            log.info("No face records on deviceConfigId={} isapiId={}", device.getId(), isapiId);
-            return;
+            log.info("Bulk face index is empty on deviceConfigId={} isapiId={}; trying each employee number",
+                    device.getId(), isapiId);
         }
 
         int syncedOnDevice = 0;
+        int individuallyDiscovered = 0;
         for (AggregatedPerson person : byEmployeeNo.values()) {
             if (person.conflict || person.employeePk == null) {
                 continue;
@@ -515,34 +521,43 @@ public class HikDeviceUserImportService {
             }
 
             String fpidKey = person.employeeNo.toLowerCase(Locale.ROOT);
-            if (!faceUrlByFpid.containsKey(fpidKey)) {
-                // No FDLib record for this person on this device — do not assign any image.
-                continue;
-            }
+            boolean listedInBulkIndex = faceUrlByFpid.containsKey(fpidKey);
 
             if (employeeFaceImageService.hasFaceImage(person.employeePk)) {
-                result.setFacesSkippedExisting(result.getFacesSkippedExisting() + 1);
                 continue;
             }
 
             try {
                 Optional<byte[]> imageBytes = downloadFaceBytesFromDevice(isapiId, person.employeeNo);
                 if (imageBytes.isEmpty()) {
-                    result.setFacesFailed(result.getFacesFailed() + 1);
+                    if (listedInBulkIndex) {
+                        result.setFacesFailed(result.getFacesFailed() + 1);
+                        person.faceReadFailed = true;
+                    } else {
+                        person.faceNotFound = true;
+                    }
                     continue;
                 }
-                employeeFaceImageService.saveFaceImageBytes(person.employeePk, imageBytes.get(), "jpg");
+                if (!employeeFaceImageService.saveImportedFaceIfAbsent(person.employeePk, imageBytes.get())) {
+                    result.setFacesSkippedExisting(result.getFacesSkippedExisting() + 1);
+                    continue;
+                }
                 result.setFacesSynced(result.getFacesSynced() + 1);
                 syncedOnDevice++;
+                if (!listedInBulkIndex) {
+                    individuallyDiscovered++;
+                }
             } catch (Exception ex) {
-                log.warn("Failed to sync face for employeeNo={} deviceConfigId={}: {}",
-                        person.employeeNo, device.getId(), ex.getMessage());
+                log.warn("Individual face import failed for deviceConfigId={} ({})",
+                        device.getId(), ex.getClass().getSimpleName());
+                person.faceReadFailed = true;
                 result.setFacesFailed(result.getFacesFailed() + 1);
             }
         }
+        status.setFaceCount(faceUrlByFpid.size() + individuallyDiscovered);
         status.setFacesSynced(syncedOnDevice);
-        log.info("Face sync for deviceConfigId={} isapiId={}: faceIndex={} synced={}",
-                device.getId(), isapiId, faceUrlByFpid.size(), syncedOnDevice);
+        log.info("Face sync for deviceConfigId={} isapiId={}: faceIndex={} individuallyDiscovered={} synced={}",
+                device.getId(), isapiId, faceUrlByFpid.size(), individuallyDiscovered, syncedOnDevice);
     }
 
     /**
@@ -567,7 +582,7 @@ public class HikDeviceUserImportService {
             if (person == null || person.conflict || person.employeePk == null) {
                 continue;
             }
-            Employee employee = employeeRepository.findById(person.employeePk).orElse(null);
+            Employee employee = employeeRepository.findByTenantIdAndId(TenantContext.getTenantId(), person.employeePk).orElse(null);
             if (employee == null
                     || Employee.EmploymentStatus.TERMINATED.equals(employee.getEmploymentStatus())) {
                 continue;
@@ -815,44 +830,36 @@ public class HikDeviceUserImportService {
         String url = trimTrailingSlash(isapiBaseUrl)
                 + "/api/devices/" + isapiDeviceId + "/faces/" + encoded + "/download";
         ResponseEntity<String> raw = restTemplate.exchange(url, HttpMethod.GET, null, String.class);
-        if (raw.getBody() == null) {
-            return Optional.empty();
-        }
         try {
             IsapiFaceDownloadDto dto = objectMapper.readValue(raw.getBody(), IsapiFaceDownloadDto.class);
+            if (dto != null && "NOT_FOUND".equalsIgnoreCase(dto.getStatus())) return Optional.empty();
             if (dto == null || !"SUCCESS".equalsIgnoreCase(dto.getStatus())
-                    || !StringUtils.hasText(dto.getImageBase64())) {
-                return Optional.empty();
+                    || !StringUtils.hasText(dto.getImageBase64())
+                    || !employeeNo.equals(dto.getEmployeeNo())) {
+                throw new IllegalStateException("Unsuccessful face read");
             }
             return Optional.of(Base64.getDecoder().decode(dto.getImageBase64()));
         } catch (Exception ex) {
-            log.warn("Failed to decode face download for employeeNo={}: {}", employeeNo, ex.getMessage());
-            return Optional.empty();
+            throw new IllegalStateException("Invalid face download response");
         }
     }
 
     private Optional<Employee> findExistingForBranch(
             Long tenantId, Long branchId, String prefixedId, String deviceEmployeeNo) {
-        Optional<Employee> byPrefixed = tenantId != null
-                ? employeeRepository.findByTenantIdAndEmployeeIdIgnoreCase(tenantId, prefixedId)
-                : employeeRepository.findByEmployeeIdIgnoreCase(prefixedId);
-        if (byPrefixed.isPresent()) {
-            return byPrefixed;
+        Map<Long, Employee> matches = new LinkedHashMap<>();
+        employeeRepository.findByTenantIdAndEmployeeIdIgnoreCase(tenantId, prefixedId)
+                .ifPresent(e -> matches.put(e.getId(), e));
+        employeeRepository.findByTenantIdAndEmployeeIdIgnoreCase(tenantId, deviceEmployeeNo)
+                .filter(e -> branchId.equals(e.getBranchId())).ifPresent(e -> matches.put(e.getId(), e));
+        employeeRepository.findByTenantIdAndBranchIdAndDeviceEmployeeNoIgnoreCase(tenantId, branchId, deviceEmployeeNo)
+                .forEach(e -> matches.put(e.getId(), e));
+        for (Employee employee : matches.values()) {
+            if (!branchId.equals(employee.getBranchId()) || (StringUtils.hasText(employee.getDeviceEmployeeNo())
+                    && !deviceEmployeeNo.equalsIgnoreCase(employee.getDeviceEmployeeNo().trim()))) {
+                throw new BadRequestException("Əməkdaşın mövcud terminal nömrəsi və ya ərazisi uyğun gəlmir.");
+            }
         }
-
-        // Legacy imports stored raw device no as employeeId.
-        Optional<Employee> byRawId = tenantId != null
-                ? employeeRepository.findByTenantIdAndEmployeeIdIgnoreCase(tenantId, deviceEmployeeNo)
-                : employeeRepository.findByEmployeeIdIgnoreCase(deviceEmployeeNo);
-        if (byRawId.isPresent() && branchId.equals(byRawId.get().getBranchId())) {
-            return byRawId;
-        }
-
-        List<Employee> byDeviceNo = tenantId != null
-                ? employeeRepository.findByTenantIdAndBranchIdAndDeviceEmployeeNoIgnoreCase(
-                        tenantId, branchId, deviceEmployeeNo)
-                : List.of();
-        return byDeviceNo.stream().findFirst();
+        return uniqueEmployee(matches);
     }
 
     private Optional<Employee> findCrossBranchSamePerson(Long tenantId, String deviceEmployeeNo, String name) {
@@ -860,9 +867,8 @@ public class HikDeviceUserImportService {
         if (nameNorm.isEmpty()) {
             return Optional.empty();
         }
-        List<Employee> candidates = tenantId != null
-                ? employeeRepository.findByTenantIdAndDeviceEmployeeNoIgnoreCase(tenantId, deviceEmployeeNo)
-                : employeeRepository.findByDeviceEmployeeNoIgnoreCase(deviceEmployeeNo);
+        Map<Long, Employee> matches = new LinkedHashMap<>();
+        List<Employee> candidates = employeeRepository.findByTenantIdAndDeviceEmployeeNoIgnoreCase(tenantId, deviceEmployeeNo);
         for (Employee candidate : candidates) {
             String candidateName = ((candidate.getFirstName() != null ? candidate.getFirstName() : "")
                     + " " + (candidate.getLastName() != null ? candidate.getLastName() : "")).trim();
@@ -870,13 +876,11 @@ public class HikDeviceUserImportService {
                 candidateName = candidate.getFirstName() != null ? candidate.getFirstName() : "";
             }
             if (nameNorm.equals(normalizeName(candidateName))) {
-                return Optional.of(candidate);
+                matches.put(candidate.getId(), candidate);
             }
         }
         // Also match legacy rows where employeeId == device no and name matches.
-        List<Employee> legacy = tenantId != null
-                ? employeeRepository.findByTenantIdAndEmployeeIdIn(tenantId, List.of(deviceEmployeeNo))
-                : employeeRepository.findByEmployeeIdIn(List.of(deviceEmployeeNo));
+        List<Employee> legacy = employeeRepository.findByTenantIdAndEmployeeIdIn(tenantId, List.of(deviceEmployeeNo));
         for (Employee candidate : legacy) {
             if (StringUtils.hasText(candidate.getDeviceEmployeeNo())) {
                 continue;
@@ -884,10 +888,15 @@ public class HikDeviceUserImportService {
             String candidateName = ((candidate.getFirstName() != null ? candidate.getFirstName() : "")
                     + " " + (candidate.getLastName() != null ? candidate.getLastName() : "")).trim();
             if (nameNorm.equals(normalizeName(candidateName))) {
-                return Optional.of(candidate);
+                matches.put(candidate.getId(), candidate);
             }
         }
-        return Optional.empty();
+        return uniqueEmployee(matches);
+    }
+
+    private Optional<Employee> uniqueEmployee(Map<Long, Employee> matches) {
+        if (matches.size() > 1) throw new BadRequestException("Terminal nömrəsi bir neçə əməkdaşa aiddir.");
+        return matches.values().stream().findFirst();
     }
 
     private void ensureDeviceEmployeeNo(Employee employee, String deviceEmployeeNo) {
@@ -1004,16 +1013,6 @@ public class HikDeviceUserImportService {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private Long resolveTenantId(List<DeviceConfig> devices) {
-        Long tenantId = TenantContext.getTenantId();
-        if (tenantId != null) return tenantId;
-        return devices.stream()
-                .map(DeviceConfig::getTenantId)
-                .filter(id -> id != null)
-                .findFirst()
-                .orElseThrow(() -> new BadRequestException("tenantId could not be resolved for import"));
-    }
-
     private Long resolveIsapiDeviceId(DeviceConfig device) {
         if (!StringUtils.hasText(device.getDeviceId())) return null;
         try {
@@ -1078,6 +1077,8 @@ public class HikDeviceUserImportService {
     }
 
     private static final class AggregatedPerson {
+        boolean faceReadFailed;
+        boolean faceNotFound;
         private String employeeNo;
         private String name;
         private String gender;

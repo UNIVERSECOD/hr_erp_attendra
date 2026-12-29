@@ -5,6 +5,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.client.RestTemplateBuilder;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.*;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import java.time.Duration;
@@ -17,8 +18,10 @@ public class DeviceHealthService {
     private final String url;
     public DeviceHealthService(RestTemplateBuilder builder, @Value("${isapi.base-url}") String base,
                                @Value("${isapi.api-key:}") String apiKey) {
-        client = builder.setConnectTimeout(Duration.ofSeconds(2)).setReadTimeout(Duration.ofSeconds(5))
-                .defaultHeader("X-API-Key", apiKey).build();
+        var factory = new JdkClientHttpRequestFactory(java.net.http.HttpClient.newBuilder()
+                .connectTimeout(Duration.ofSeconds(2)).followRedirects(java.net.http.HttpClient.Redirect.NEVER).build());
+        factory.setReadTimeout(Duration.ofSeconds(5));
+        client = builder.requestFactory(() -> factory).defaultHeader("X-API-Key", apiKey).build();
         url = base.replaceAll("/+$", "") + "/api/devices";
     }
     public List<DeviceSyncDTO.IsapiDeviceResponse> getAll() {

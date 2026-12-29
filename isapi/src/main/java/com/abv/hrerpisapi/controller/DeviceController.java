@@ -14,8 +14,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.io.IOException;
 import java.time.OffsetDateTime;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -155,19 +155,35 @@ public class DeviceController {
     public DeviceSyncResponse sync(@PathVariable Long id) {
         DeviceEntity device = requireDevice(id);
         deviceWorkerService.startDevice(device);
-        try {
-            int recordsSynced = historyPoller.pollDevice(device);
-            return new DeviceSyncResponse(true, "Device history synchronized", recordsSynced);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Device sync was interrupted", e);
-        } catch (IOException e) {
+        IsapiClient.DeviceStatusCheckResult status = isapiClient.checkDeviceStatus(device);
+        if (!status.online()) {
             deviceCursorService.markOffline(device.getId());
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Device history sync failed: " + e.getMessage(), e);
-        } catch (IsapiClient.AcsEventHistoryNotSupportedException e) {
+                    "Device connection failed with HTTP " + status.statusCode());
+        }
+        deviceCursorService.markOnline(device.getId());
+        historyPoller.pollDeviceInBackground(device);
+        return new DeviceSyncResponse(true, "Device is online; history synchronization started", 0);
+    }
+
+    @PostMapping("/{id}/sync-now")
+    public DeviceSyncResponse syncNow(
+            @PathVariable Long id,
+            @RequestParam(required = false) OffsetDateTime start) {
+        DeviceEntity device = requireDevice(id);
+        deviceWorkerService.startDevice(device);
+        try {
+            int recordsSynced = start != null
+                    ? historyPoller.pollDeviceSince(device, start)
+                    : historyPoller.pollDevice(device);
+            return new DeviceSyncResponse(true, "Device history synchronization completed", recordsSynced);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "Device history synchronization was interrupted", ex);
+        } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Device history sync failed: " + e.getMessage(), e);
+                    "Device history synchronization failed", ex);
         }
     }
 

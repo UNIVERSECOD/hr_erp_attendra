@@ -68,6 +68,28 @@ class EmployeeFaceImageServiceTest {
     }
 
     @Test
+    void importRechecksPhotoAfterAcquiringTheEmployeeLock() throws Exception {
+        var service = new EmployeeFaceImageService(faceDataRepository);
+        ReflectionTestUtils.setField(service, "faceImagesDir", tempDir.toString());
+        var existing = new FaceData();
+        existing.setFaceImageUrl("existing.jpg");
+        Files.write(tempDir.resolve("existing.jpg"), new byte[]{7});
+        com.hic.util.TenantContext.setTenantId(1L);
+        try {
+            when(faceDataRepository.lockEmployee(7L, 1L)).thenReturn(Optional.of(7L));
+            when(faceDataRepository.findTopByEmployeeIdOrderByCreatedAtDesc(7L)).thenReturn(Optional.of(existing));
+            assertThat(service.saveImportedFaceIfAbsent(7L, new byte[]{8})).isFalse();
+            var order = org.mockito.Mockito.inOrder(faceDataRepository);
+            order.verify(faceDataRepository).lockEmployee(7L, 1L);
+            order.verify(faceDataRepository).findTopByEmployeeIdOrderByCreatedAtDesc(7L);
+            order.verifyNoMoreInteractions();
+            assertThat(Files.readAllBytes(tempDir.resolve("existing.jpg"))).containsExactly(7);
+        } finally {
+            com.hic.util.TenantContext.clear();
+        }
+    }
+
+    @Test
     void deleteFaceImages_removesStoredFilesAndMetadata() throws Exception {
         EmployeeFaceImageService service = new EmployeeFaceImageService(faceDataRepository);
         ReflectionTestUtils.setField(service, "faceImagesDir", tempDir.toString());

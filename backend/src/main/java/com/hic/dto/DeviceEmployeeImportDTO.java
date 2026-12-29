@@ -6,6 +6,8 @@ import lombok.NoArgsConstructor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
 
 /**
  * Setup-team flow: import employees from all (or selected) devices of a branch.
@@ -27,9 +29,9 @@ public class DeviceEmployeeImportDTO {
         private List<Long> deviceConfigIds;
 
         /**
-         * When true (default), persons found on any scanned device are also written
+         * When explicitly selected, persons found on any scanned device are also written
          * to the other devices of the same branch (user record + face when available).
-         * Null is treated as true.
+         * Otherwise the import only reads from terminals.
          */
         private Boolean writeToOtherBranchDevices;
     }
@@ -47,6 +49,7 @@ public class DeviceEmployeeImportDTO {
         private int uniquePersons;
         private int created;
         private int skippedExisting;
+        private int skippedTerminated;
         private int skippedConflict;
         private int crossBranchLinked;
         private int accessLinked;
@@ -66,6 +69,10 @@ public class DeviceEmployeeImportDTO {
         private int errors;
         private String message;
         private List<DeviceScanStatus> deviceStatuses = new ArrayList<>();
+        private List<String> historyWarnings = new ArrayList<>();
+        private int historyDevicesSynced;
+        @com.fasterxml.jackson.annotation.JsonIgnore
+        private final Map<Long, Map<String, Long>> matchedEmployeesByDevice = new LinkedHashMap<>();
         private List<SkippedPerson> conflicts = new ArrayList<>();
         private List<SkippedPerson> errorsDetail = new ArrayList<>();
         private List<CreatedPerson> createdPersons = new ArrayList<>();

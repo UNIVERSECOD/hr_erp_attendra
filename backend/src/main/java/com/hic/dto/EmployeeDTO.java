@@ -4,6 +4,7 @@ import com.hic.model.Employee.EmploymentStatus;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -28,6 +29,8 @@ public class EmployeeDTO {
 
     @NotBlank(message = "FIN daxil edilməlidir")
     private String finNumber;
+    @Size(max = 128, message = "Şəxsi kod 128 simvoldan uzun ola bilməz.")
+    private String personalCode;
     private String faceId;
     private String cardId;
     private String serialNumber;

@@ -112,6 +112,20 @@ class CombinedDeviceAttendanceServiceTest {
         verify(logs, never()).save(any());
     }
 
+    @Test void initialImportRestoresUnassignedEmployeesActualScansAndPreservesFlexibleSchedules() {
+        when(shifts.resolve(employee, day)).thenReturn(new EmployeeShiftResolver.ResolvedShift(null, null));
+        assertThat(service.accept(1L, employee, 10L, punch(1, 101, 9, 0)).skipped()).isTrue();
+        service.accept(1L, employee, 10L, punch(1, 101, 9, 0), true);
+        service.accept(1L, employee, 10L, punch(2, 101, 17, 0), true);
+        assertThat(stored).singleElement().satisfies(s -> {
+            assertThat(s.getCheckInTime()).isEqualTo(day.atTime(9, 0));
+            assertThat(s.getCheckOutTime()).isEqualTo(day.atTime(17, 0));
+            assertThat(s.getTimetableId()).isNull();
+        });
+        when(shifts.resolve(employee, day)).thenReturn(new EmployeeShiftResolver.ResolvedShift(8L, "FLEXIBLE"));
+        assertThat(service.accept(1L, employee, 20L, punch(3, 102, 9, 0), true).skipped()).isTrue();
+    }
+
     @Test void manualCorrectionIsNeverOverwrittenByReplayOrLaterScan() {
         service.accept(1L, employee, 10L, punch(1, 101, 9, 0));
         var s = stored.get(0); s.setManualOverride(true); s.setCheckOutTime(day.atTime(17, 0));

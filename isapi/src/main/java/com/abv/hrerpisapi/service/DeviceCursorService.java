@@ -7,6 +7,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -25,6 +26,8 @@ public class DeviceCursorService {
 
         cursor.setLastSerialNo(0L);
         cursor.setLastEventTime(null);
+        cursor.setHistoryStart(null);
+        cursor.setHistoryThrough(null);
         DeviceCursorEntity saved = deviceCursorRepository.save(cursor);
         log.info("ActionLog.device.cursor.reset.ended deviceId={} lastSerialNo={} lastEventTime={}",
                 saved.getDeviceId(), saved.getLastSerialNo(), saved.getLastEventTime());
@@ -32,28 +35,13 @@ public class DeviceCursorService {
     }
 
     @Transactional
-    public DeviceCursorEntity markOffline(Long deviceId) {
-        return updateOnlineStatus(deviceId, false);
+    public void markOffline(Long deviceId) {
+        deviceCursorRepository.recordContact(deviceId, false);
     }
 
     @Transactional
     public DeviceCursorEntity markOnline(Long deviceId) {
-        return updateOnlineStatus(deviceId, true);
-    }
-
-    private DeviceCursorEntity updateOnlineStatus(Long deviceId, boolean online) {
-        DeviceCursorEntity cursor = deviceCursorRepository.findById(deviceId)
-                .orElseGet(() -> {
-                    DeviceCursorEntity created = new DeviceCursorEntity();
-                    created.setDeviceId(deviceId);
-                    created.setLastSerialNo(0L);
-                    return created;
-                });
-
-        cursor.setOnline(online);
-        DeviceCursorEntity saved = deviceCursorRepository.save(cursor);
-        log.info("ActionLog.device.cursor.online.updated deviceId={} online={} lastSerialNo={} lastPollTime={}",
-                saved.getDeviceId(), saved.isOnline(), saved.getLastSerialNo(), saved.getLastPollTime());
-        return saved;
+        deviceCursorRepository.recordContact(deviceId, true);
+        return deviceCursorRepository.findById(deviceId).orElseThrow();
     }
 }

@@ -13,13 +13,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Semaphore;
 
 /**
  * Runs every minute and fills any events that were missed while the
@@ -37,6 +41,9 @@ public class AcsEventHistoryPoller {
     @Value("${acs.history.unsupported.cooldown-minutes:60}")
     private long unsupportedCooldownMinutes;
 
+    @Value("${attendance.import.history-start-date:2026-10-01}")
+    private LocalDate historyStartDate;
+
     private final DeviceRepository deviceRepository;
     private final DeviceCursorRepository cursorRepository;
     private final IsapiClient isapiClient;
@@ -44,85 +51,116 @@ public class AcsEventHistoryPoller {
     private final DeviceCursorService deviceCursorService;
 
     private final Map<Long, OffsetDateTime> historyPollingDisabledUntil = new ConcurrentHashMap<>();
+    private final ThreadPoolTaskExecutor historyExecutor;
+    private final Map<Long, Semaphore> devicePollLocks = new ConcurrentHashMap<>();
 
     @Scheduled(fixedDelay = 60_000)
     public void poll() {
-        log.info("HistoryPoller tick");
-        var devices = deviceRepository.findByEnabledTrue();
-        log.info("HistoryPoller tick: enabledDevices={}", devices.size());
-        devices.forEach(device -> {
-            log.info("HistoryPoller: device={} polling started", device.getId());
-
-            boolean disabled = isHistoryPollingDisabled(device.getId());
-            log.info("HistoryPoller: device={} disabled={}", device.getId(), disabled);
-            if (disabled) return;
-
-            try {
-                pollDevice(device);
-            } catch (IsapiClient.AcsEventHistoryNotSupportedException e) {
-                deviceCursorService.markOnline(device.getId());
-                disableHistoryPolling(device);
-            } catch (IOException e) {
-                deviceCursorService.markOffline(device.getId());
-                logPollFailure(device, e);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                logPollFailure(device, e);
-            } catch (Exception e) {
-                logPollFailure(device, e);
-            }
-        });
-    }
-
-    /** Runs one immediate history synchronization and returns successfully ingested event count. */
-    public int pollDevice(DeviceEntity device) throws IOException, InterruptedException {
-        List<ParsedAcsEvent> events = fetchMissedEvents(device);
-        log.info("HistoryPoller: device={} history returned {} event(s)", device.getId(), events.size());
-
-        long maxSerialIngested = 0L;
-        OffsetDateTime maxEventTimeIngested = null;
-        int ingestedCount = 0;
-
-        for (ParsedAcsEvent event : events) {
-            try {
-                acsIngestService.ingest(device, event);
-                ingestedCount++;
-
-                if (event.serialNo() > maxSerialIngested) {
-                    maxSerialIngested = event.serialNo();
-                }
-                if (event.eventTime() != null
-                        && (maxEventTimeIngested == null || event.eventTime().isAfter(maxEventTimeIngested))) {
-                    maxEventTimeIngested = event.eventTime();
-                }
-            } catch (Exception ex) {
-                // Do not advance the event cursor beyond an event that failed to ingest.
-                log.warn("HistoryPoller: ingest failed device={} serialNo={} eventTime={} msg={}",
-                        device.getId(), event.serialNo(), event.eventTime(), ex.getMessage());
-                log.debug("HistoryPoller: ingest exception", ex);
-            }
+        for (DeviceEntity device : deviceRepository.findByEnabledTrue()) {
+            if (isHistoryPollingDisabled(device.getId())) checkConnectivity(device);
+            else pollDeviceInBackground(device);
         }
-
-        updateCursorAfterPoll(device.getId(), maxSerialIngested, maxEventTimeIngested, OffsetDateTime.now());
-        return ingestedCount;
     }
 
-    private List<ParsedAcsEvent> fetchMissedEvents(DeviceEntity device)
-            throws IOException, InterruptedException {
+    public void pollDeviceInBackground(DeviceEntity device) {
+        Semaphore lock = lockFor(device);
+        if (!lock.tryAcquire()) return;
+        try {
+            historyExecutor.execute(() -> {
+                try {
+                    var start = historyStartDate.atStartOfDay(ZoneId.of("Asia/Baku")).toOffsetDateTime();
+                    pollDeviceLocked(device, start);
+                } catch (IsapiClient.AcsEventHistoryNotSupportedException ex) {
+                    disableHistoryPolling(device);
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception ex) {
+                    logPollFailure(device, ex);
+                } finally {
+                    lock.release();
+                }
+            });
+        } catch (RuntimeException ex) {
+            lock.release();
+            throw ex;
+        }
+    }
 
+    public int pollDevice(DeviceEntity device) throws IOException, InterruptedException {
+        return pollDeviceSince(device, null);
+    }
+
+    public int pollDeviceSince(DeviceEntity device, OffsetDateTime start) throws IOException, InterruptedException {
+        Semaphore lock = lockFor(device);
+        lock.acquire();
+        try {
+            return pollDeviceLocked(device, start);
+        } finally {
+            lock.release();
+        }
+    }
+
+    private Semaphore lockFor(DeviceEntity device) {
+        return devicePollLocks.computeIfAbsent(device.getId(), ignored -> new Semaphore(1, true));
+    }
+
+    private boolean checkConnectivity(DeviceEntity device) {
+        var status = isapiClient.checkDeviceStatus(device);
+        if (status.online()) deviceCursorService.markOnline(device.getId());
+        else deviceCursorService.markOffline(device.getId());
+        return status.online();
+    }
+
+    private int pollDeviceLocked(DeviceEntity device, OffsetDateTime start) throws IOException, InterruptedException {
+        if (!checkConnectivity(device)) throw new IOException("Device is offline");
+        var end = OffsetDateTime.now().withNano(0);
         DeviceCursorEntity cursor = cursorRepository.findById(device.getId()).orElse(null);
-        OffsetDateTime now = OffsetDateTime.now();
-        OffsetDateTime startTime = resolveStartTime(
-                cursor != null ? cursor.getLastEventTime() : null,
-                now);
-
-        long afterSerialNo = (cursor != null && cursor.getLastSerialNo() != null)
-                ? cursor.getLastSerialNo()
-                : 0L;
-
-        return isapiClient.searchAcsEvents(device, startTime, afterSerialNo, MAX_RESULTS);
+        if (start != null) {
+            int processed = 0;
+            var coverageStart = start.withNano(0);
+            var from = coverageStart;
+            if (cursor != null && cursor.getHistoryStart() != null && cursor.getHistoryThrough() != null
+                    && !coverageStart.isBefore(cursor.getHistoryStart())
+                    && !coverageStart.isAfter(cursor.getHistoryThrough())) {
+                coverageStart = cursor.getHistoryStart();
+                var overlap = cursor.getHistoryThrough().minusMinutes(OVERLAP_MINUTES);
+                if (overlap.isAfter(from)) from = overlap;
+            }
+            // Advance only after every page and raw event in the window has committed.
+            while (!from.isAfter(end)) {
+                var through = from.plusDays(7).minusSeconds(1);
+                if (through.isAfter(end)) through = end;
+                processed += ingestWindow(device, from, through);
+                cursorRepository.recordHistoryWindow(device.getId(), coverageStart, through);
+                from = through.plusSeconds(1);
+            }
+            return processed;
+        }
+        var from = resolveStartTime(cursor == null ? null : cursor.getLastEventTime(), end);
+        long serial = cursor == null || cursor.getLastSerialNo() == null ? 0 : cursor.getLastSerialNo();
+        try {
+            return ingestEvents(device, isapiClient.searchAcsEvents(device, from, serial, MAX_RESULTS));
+        } catch (IsapiClient.HistoryWindowTooLargeException ex) {
+            return ingestWindow(device, from.withNano(0), end);
+        }
     }
 
+    private int ingestWindow(DeviceEntity device, OffsetDateTime start, OffsetDateTime end)
+            throws IOException, InterruptedException {
+        try {
+            return ingestEvents(device, isapiClient.searchHistoryWindow(device, start, end, MAX_RESULTS));
+        } catch (IsapiClient.HistoryWindowTooLargeException ex) {
+            long seconds = java.time.Duration.between(start, end).getSeconds();
+            if (seconds == 0) throw new IOException("A single second of history exceeds the device page limit", ex);
+            var middle = start.plusSeconds(seconds / 2);
+            return ingestWindow(device, start, middle) + ingestWindow(device, middle.plusSeconds(1), end);
+        }
+    }
+
+    private int ingestEvents(DeviceEntity device, List<ParsedAcsEvent> events) {
+        for (var event : events) acsIngestService.ingest(device, event);
+        return events.size();
+    }
     static OffsetDateTime resolveStartTime(OffsetDateTime lastEventTime, OffsetDateTime now) {
         OffsetDateTime candidate = lastEventTime != null
                 ? lastEventTime.minusMinutes(OVERLAP_MINUTES)
@@ -132,35 +170,6 @@ public class AcsEventHistoryPoller {
             return now.minusMinutes(OVERLAP_MINUTES);
         }
         return candidate;
-    }
-
-    private void updateCursorAfterPoll(Long deviceId,
-                                       long maxSerialIngested,
-                                       OffsetDateTime maxEventTimeIngested,
-                                       OffsetDateTime pollTime) {
-        DeviceCursorEntity cursor = cursorRepository.findById(deviceId)
-                .orElseGet(() -> {
-                    DeviceCursorEntity c = new DeviceCursorEntity();
-                    c.setDeviceId(deviceId);
-                    c.setLastSerialNo(0L);
-                    return c;
-                });
-
-        Long currentSerial = cursor.getLastSerialNo();
-        if (maxSerialIngested > 0 && (currentSerial == null || maxSerialIngested > currentSerial)) {
-            cursor.setLastSerialNo(maxSerialIngested);
-        }
-
-        OffsetDateTime currentEventTime = cursor.getLastEventTime();
-        if (maxEventTimeIngested != null && (currentEventTime == null || maxEventTimeIngested.isAfter(currentEventTime))) {
-            cursor.setLastEventTime(maxEventTimeIngested);
-        }
-
-        cursor.setLastPollTime(pollTime);
-        cursor.setOnline(true);
-        cursorRepository.save(cursor);
-        log.info("HistoryPoller: cursor updated deviceId={} online={} lastSerialNo={} lastEventTime={} lastPollTime={}",
-                deviceId, cursor.isOnline(), cursor.getLastSerialNo(), cursor.getLastEventTime(), cursor.getLastPollTime());
     }
 
     private void logPollFailure(DeviceEntity device, Exception exception) {

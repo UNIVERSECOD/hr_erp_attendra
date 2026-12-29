@@ -11,6 +11,11 @@
 /** Minutes within which a device is considered online */
 export const ONLINE_THRESHOLD_MINUTES = 10
 
+function deviceTime(value: string): Date {
+  // The backend serializes local timestamps as Asia/Baku wall-clock time.
+  return new Date(/^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(value) ? value + '+04:00' : value)
+}
+
 export function isDeviceOnline(
   status: string | undefined,
   lastSyncTime: string | undefined,
@@ -20,7 +25,7 @@ export function isDeviceOnline(
   if (online === false) return false
   if (!lastSyncTime) return false
 
-  const syncDate = new Date(lastSyncTime)
+  const syncDate = deviceTime(lastSyncTime)
   if (isNaN(syncDate.getTime())) return false
 
   const diffMs = Date.now() - syncDate.getTime()
@@ -36,7 +41,7 @@ export function isDeviceOnline(
  */
 export function relativeTime(lastSyncTime: string | undefined): string {
   if (!lastSyncTime) return 'Heç vaxt'
-  const syncDate = new Date(lastSyncTime)
+  const syncDate = deviceTime(lastSyncTime)
   if (isNaN(syncDate.getTime())) return 'Heç vaxt'
 
   const diffMs = Date.now() - syncDate.getTime()

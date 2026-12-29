@@ -24,7 +24,7 @@ export default function DeviceEmployeeImportPage() {
   const [branchId, setBranchId] = useState<number | ''>('')
   const [selectedDeviceIds, setSelectedDeviceIds] = useState<number[]>([])
   const [useDeviceSubset, setUseDeviceSubset] = useState(false)
-  const [writeToOtherBranchDevices, setWriteToOtherBranchDevices] = useState(true)
+  const [writeToOtherBranchDevices, setWriteToOtherBranchDevices] = useState(false)
   const [loadingMeta, setLoadingMeta] = useState(true)
   const [importing, setImporting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -251,20 +251,25 @@ export default function DeviceEmployeeImportPage() {
             <div>
               <h2 className="text-lg font-semibold text-gray-900">Nəticə</h2>
               <p className="text-sm text-gray-500 mt-1">{result.message}</p>
+              {result.historyWarnings?.map((warning, index) => (
+                <p key={index} role="alert" className="mt-1 text-sm text-amber-700">{warning}</p>
+              ))}
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Stat label="Yaradılan" value={result.created} tone="green" />
               <Stat label="Mövcud (keçildi)" value={result.skippedExisting} />
+              <Stat label="İşdən çıxmış (keçildi)" value={result.skippedTerminated || 0} />
               <Stat label="Digər ərazi əlaqəsi" value={result.crossBranchLinked || 0} tone="green" />
               <Stat label="Konflikt" value={result.skippedConflict} tone="amber" />
               <Stat label="Xəta" value={result.errors} tone="red" />
               <Stat label="Cihaz skanı" value={result.devicesScanned} />
+              <Stat label="Tarixçəsi çəkilən cihaz" value={result.historyDevicesSynced || 0} />
               <Stat label="Cihaz xətası" value={result.devicesFailed} tone="red" />
               <Stat label="Giriş əlaqələndirildi" value={result.accessLinked} tone="green" />
               <Stat label="Üz şəkli sinxron" value={result.facesSynced || 0} tone="green" />
               <Stat label="Üzü olmayan" value={result.facesSkippedNoMatch || 0} />
-              <Stat label="Şəkil artıq var" value={result.facesSkippedExisting || 0} />
+              <Stat label="Mövcud üz şəkli (unikal)" value={result.facesSkippedExisting || 0} />
               <Stat label="Şəkil xətası" value={result.facesFailed || 0} tone="red" />
               <Stat label="Digər cihazlara yazıldı" value={result.writtenToOtherDevices || 0} tone="green" />
               <Stat label="Artıq digər cihazda var idi" value={result.alreadyOnOtherDevices || 0} />

@@ -34,7 +34,7 @@ public class EntityAuditListener implements PostInsertEventListener, PostUpdateE
     );
     private static final Set<String> REDACTED = Set.of("passwordHash", "passwordEncrypted", "faceImage", "faceTemplate", "imagePath",
             "faceImageUrl", "faceId", "cardId", "finNumber", "deviceEmployeeNo", "birthDate", "gender", "mobilePhone", "email",
-            "serialNumber", "contractNumber", "allowance", "emergencyContact", "address", "notes", "reason", "description");
+            "serialNumber", "personalCode", "contractNumber", "allowance", "emergencyContact", "address", "notes", "reason", "description");
     private final ObjectMapper json = new ObjectMapper();
 
     private static Map.Entry<String, Set<String>> fields(String entity, String names) {

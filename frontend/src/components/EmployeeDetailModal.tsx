@@ -123,6 +123,10 @@ export default function EmployeeDetailModal({
                     {employee.finNumber || '—'} / {employee.serialNumber || '—'}
                   </span>
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <span className="text-[#98a2c8]">Şəxsi kod</span>
+                  <span className="text-right text-[#1f2d6b] font-semibold break-all">{employee.personalCode || '—'}</span>
+                </div>
               </div>
 
               <div className="mt-4 rounded-2xl bg-[#f3f4f6] p-3 flex items-center justify-between">

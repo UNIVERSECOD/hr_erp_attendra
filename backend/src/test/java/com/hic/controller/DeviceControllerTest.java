@@ -7,7 +7,8 @@ import com.hic.repository.DeviceConfigRepository;
 import com.hic.repository.UserRepository;
 import com.hic.service.DeviceService;
 import com.hic.service.DeviceSyncService;
-import com.hic.service.DoorAttendanceSyncService;
+import com.hic.service.DeviceImportHistoryService;
+import com.hic.util.TenantContext;
 import com.hic.service.HikDeviceUserImportService;
 import com.hic.util.EncryptionUtil;
 import com.hic.util.JwtUtil;
@@ -42,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         controllers = DeviceController.class,
         excludeAutoConfiguration = {SecurityAutoConfiguration.class, UserDetailsServiceAutoConfiguration.class}
 )
+@org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc(addFilters = false)
 class DeviceControllerTest {
 
     @Autowired
@@ -60,7 +62,7 @@ class DeviceControllerTest {
     private HikDeviceUserImportService hikDeviceUserImportService;
 
     @MockBean
-    private DoorAttendanceSyncService doorAttendanceSyncService;
+    private DeviceImportHistoryService importHistory;
 
     @MockBean
     private EncryptionUtil encryptionUtil;
@@ -142,7 +144,8 @@ class DeviceControllerTest {
 
     @Test
     void sync_returns200() throws Exception {
-        when(deviceConfigRepository.findById(1L)).thenReturn(Optional.of(backendDevice()));
+        TenantContext.setTenantId(7L);
+        when(deviceConfigRepository.findByTenantIdAndId(7L, 1L)).thenReturn(Optional.of(backendDevice()));
         when(deviceSyncService.syncDevice(10L))
                 .thenReturn(new DeviceSyncDTO.SyncResultDTO(true, "Synced", 3));
 
@@ -151,7 +154,12 @@ class DeviceControllerTest {
                 .andExpect(jsonPath("$.data.success").value(true))
                 .andExpect(jsonPath("$.data.recordsSynced").value(3));
 
-        verify(doorAttendanceSyncService).syncAllDevices(any(), any(), eq(500));
+        verify(importHistory, never()).restore(any());
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void clearTenant() {
+        TenantContext.clear();
     }
 
     @Test

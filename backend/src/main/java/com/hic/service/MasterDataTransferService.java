@@ -52,7 +52,7 @@ public class MasterDataTransferService {
             "Əməkdaş ID", "Ad", "Soyad", "Ata adı", "FIN", "Cins", "Telefon", "E-poçt",
             "Doğum tarixi", "Seriya nömrəsi", "Müqavilə nömrəsi", "Əsas ərazi",
             "Əlavə ərazilər", "Departament", "Vəzifə", "Qrafik", "İşə qəbul tarixi",
-            "Müqavilə bitmə tarixi", "Status", "Növbə növü", "Ünvan", "Təcili əlaqə", "Qeyd");
+            "Müqavilə bitmə tarixi", "Status", "Növbə növü", "Ünvan", "Təcili əlaqə", "Qeyd", "Şəxsi kod");
 
     private static final List<DateTimeFormatter> DATE_FORMATS = List.of(
             DateTimeFormatter.ISO_LOCAL_DATE,
@@ -255,7 +255,7 @@ public class MasterDataTransferService {
                             value(employee.getShiftType()),
                             value(employee.getAddress()),
                             value(employee.getEmergencyContact()),
-                            value(employee.getNotes()));
+                            value(employee.getNotes()), value(employee.getPersonalCode()));
                 })
                 .toList();
     }
@@ -438,6 +438,7 @@ public class MasterDataTransferService {
             validateLength(row.rowNumber(), "Ad", firstName, 255, result);
             validateLength(row.rowNumber(), "Soyad", lastName, 255, result);
             validateLength(row.rowNumber(), "FIN", fin, 255, result);
+            validateLength(row.rowNumber(), "Şəxsi kod", row.get("Şəxsi kod"), 128, result);
             validateLength(row.rowNumber(), "Ata adı", row.get("Ata adı"), 255, result);
             validateLength(row.rowNumber(), "Cins", row.get("Cins"), 255, result);
             validateLength(row.rowNumber(), "Telefon", row.get("Telefon"), 255, result);
@@ -508,6 +509,7 @@ public class MasterDataTransferService {
             dto.setLastName(lastName.trim());
             dto.setFatherName(blankToNull(row.get("Ata adı")));
             dto.setFinNumber(fin.trim());
+            dto.setPersonalCode(blankToNull(row.get("Şəxsi kod")));
             dto.setGender(blankToNull(row.get("Cins")));
             dto.setMobilePhone(blankToNull(row.get("Telefon")));
             dto.setEmail(blankToNull(email));

@@ -83,4 +83,20 @@ class DeviceServiceTest {
         assertThat(existing.getLastSyncTime()).isEqualTo(lastSuccessfulSync);
         verify(deviceConfigRepository).save(existing);
     }
+
+    @Test
+    void refreshingTheDeviceListPreservesAnotherTenantsDevice() {
+        com.hic.util.TenantContext.setTenantId(1L);
+        DeviceConfig existing = new DeviceConfig();
+        existing.setTenantId(2L);
+        existing.setStatus("INACTIVE");
+        var update = new DeviceSyncDTO.DeviceConfigDTO();
+        update.setDeviceId("2");
+        update.setStatus("ACTIVE");
+        when(deviceSyncService.getAllDevices(null)).thenReturn(List.of(update));
+        when(deviceConfigRepository.findByDeviceId("2")).thenReturn(Optional.of(existing));
+        assertThat(deviceService.syncFromIsapi().getRecordsSynced()).isZero();
+        assertThat(existing.getStatus()).isEqualTo("INACTIVE");
+        verify(deviceConfigRepository, org.mockito.Mockito.never()).save(existing);
+    }
 }

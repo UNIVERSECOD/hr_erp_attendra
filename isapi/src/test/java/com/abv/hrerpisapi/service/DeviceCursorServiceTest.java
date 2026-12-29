@@ -31,6 +31,8 @@ class DeviceCursorServiceTest {
         DeviceCursorEntity existing = new DeviceCursorEntity();
         existing.setDeviceId(1L);
         existing.setLastSerialNo(321L);
+        existing.setHistoryStart(OffsetDateTime.now().minusDays(7));
+        existing.setHistoryThrough(OffsetDateTime.now());
         existing.setLastEventTime(OffsetDateTime.now().minusHours(1));
 
         when(deviceCursorRepository.findById(1L)).thenReturn(Optional.of(existing));
@@ -45,6 +47,8 @@ class DeviceCursorServiceTest {
         assertThat(saved.getDeviceId()).isEqualTo(1L);
         assertThat(saved.getLastSerialNo()).isEqualTo(0L);
         assertThat(saved.getLastEventTime()).isNull();
+        assertThat(saved.getHistoryStart()).isNull();
+        assertThat(saved.getHistoryThrough()).isNull();
         assertThat(result.getLastSerialNo()).isEqualTo(0L);
         assertThat(result.getLastEventTime()).isNull();
     }
@@ -63,42 +67,15 @@ class DeviceCursorServiceTest {
     }
 
     @Test
-    void markOffline_preservesLastSuccessfulSyncAndSerialNumber() {
-        DeviceCursorEntity existing = new DeviceCursorEntity();
-        existing.setDeviceId(3L);
-        existing.setLastSerialNo(654L);
-        OffsetDateTime lastEventTime = OffsetDateTime.now().minusMinutes(2);
-        OffsetDateTime lastPollTime = OffsetDateTime.now().minusMinutes(1);
-        existing.setLastEventTime(lastEventTime);
-        existing.setLastPollTime(lastPollTime);
-        existing.setOnline(true);
-
-        when(deviceCursorRepository.findById(3L)).thenReturn(Optional.of(existing));
-        when(deviceCursorRepository.save(any(DeviceCursorEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
+    void contactOnlyUpdatesReachabilityAndReadsTheCommittedCursor() {
+        DeviceCursorEntity cursor = new DeviceCursorEntity();
+        cursor.setDeviceId(3L);
+        cursor.setLastSerialNo(654L);
+        when(deviceCursorRepository.findById(3L)).thenReturn(Optional.of(cursor));
+        assertThat(deviceCursorService.markOnline(3L)).isSameAs(cursor);
         deviceCursorService.markOffline(3L);
-
-        ArgumentCaptor<DeviceCursorEntity> captor = ArgumentCaptor.forClass(DeviceCursorEntity.class);
-        verify(deviceCursorRepository).save(captor.capture());
-        DeviceCursorEntity saved = captor.getValue();
-        assertThat(saved.getLastSerialNo()).isEqualTo(654L);
-        assertThat(saved.getLastEventTime()).isEqualTo(lastEventTime);
-        assertThat(saved.getLastPollTime()).isEqualTo(lastPollTime);
-        assertThat(saved.isOnline()).isFalse();
-    }
-
-    @Test
-    void markOnline_missingCursor_createsOnlineCursor() {
-        when(deviceCursorRepository.findById(4L)).thenReturn(Optional.empty());
-        when(deviceCursorRepository.save(any(DeviceCursorEntity.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
-
-        DeviceCursorEntity saved = deviceCursorService.markOnline(4L);
-
-        assertThat(saved.getDeviceId()).isEqualTo(4L);
-        assertThat(saved.getLastSerialNo()).isEqualTo(0L);
-        assertThat(saved.isOnline()).isTrue();
-        assertThat(saved.getLastPollTime()).isNull();
+        verify(deviceCursorRepository).recordContact(3L, true);
+        verify(deviceCursorRepository).recordContact(3L, false);
+        verify(deviceCursorRepository, org.mockito.Mockito.never()).save(any());
     }
 }

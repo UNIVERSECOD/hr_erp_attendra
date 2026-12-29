@@ -3,7 +3,7 @@ import client from './client.ts'
 export interface DeviceEmployeeImportRequest {
   branchId: number
   deviceConfigIds?: number[]
-  /** Default true on backend when omitted: write persons to sibling branch devices. */
+  /** Explicit opt-in to sending persons to sibling branch devices. */
   writeToOtherBranchDevices?: boolean
 }
 
@@ -46,6 +46,7 @@ export interface DeviceEmployeeImportResult {
   uniquePersons: number
   created: number
   skippedExisting: number
+  skippedTerminated?: number
   skippedConflict: number
   crossBranchLinked: number
   accessLinked: number
@@ -61,6 +62,8 @@ export interface DeviceEmployeeImportResult {
   errors: number
   message: string
   deviceStatuses: DeviceScanStatus[]
+  historyDevicesSynced?: number
+  historyWarnings?: string[]
   conflicts: SkippedPerson[]
   errorsDetail: SkippedPerson[]
   createdPersons: CreatedPerson[]
