@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isAxiosError } from 'axios'
 import client from '../api/client.ts'
 import { ApiResponse } from '../types'
 import { getApiErrorMessage } from '../utils/apiError.ts'
@@ -16,7 +17,7 @@ type Active = { id: string; restoring: boolean; progressToken?: string }
 const base = '/settings/backup/operations'
 const cacheKey = 'attendra-backup-operation'
 
-export default function BackupOperationsPanel() {
+export default function BackupOperationsPanel({ onCreated }: { onCreated: () => void }) {
   const [operation, setOperation] = useState<Operation | null>(null)
   const [active, setActive] = useState<Active | null>(() => {
     try {
@@ -60,11 +61,15 @@ export default function BackupOperationsPanel() {
         if (next.state === 'SUCCESS')
           toast.success(active.restoring ? 'Bərpa tamamlandı' : 'Backup hazırdır', next.message)
         if (next.state === 'ERROR') toast.error('Backup əməliyyatı tamamlanmadı', next.message)
-      } catch {
-        if (!stopped)
-          setError(
-            'Server backup/bərpa zamanı müvəqqəti əlçatmaz ola bilər. Status avtomatik yenilənəcək; səhifəni açıq saxlayın.',
-          )
+      } catch (cause) {
+        if (stopped) return
+        if (!active.restoring && isAxiosError(cause) && [400, 403, 404].includes(cause.response?.status ?? 0)) {
+          setActive(null)
+          setOperation(null)
+          setError(getApiErrorMessage(cause, 'Əvvəlki backup sorğusu tapılmadı.'))
+          return
+        }
+        setError('Server müvəqqəti əlçatmazdır. Əməliyyatın vəziyyəti avtomatik yenilənəcək.')
       }
       if (!stopped) timer = setTimeout(() => void poll(), 2500)
     }
@@ -139,9 +144,10 @@ export default function BackupOperationsPanel() {
   useEffect(() => {
     if (operation?.state === 'SUCCESS' && !active?.restoring && downloaded.current !== operation.id) {
       downloaded.current = operation.id
+      onCreated()
       void download()
     }
-  }, [operation, active?.restoring, download])
+  }, [operation, active?.restoring, download, onCreated])
 
   const loginAgain = () => {
     sessionStorage.removeItem(cacheKey)

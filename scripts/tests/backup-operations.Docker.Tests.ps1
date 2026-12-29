@@ -36,10 +36,11 @@ try {
     New-Item -ItemType Directory -Path $fixture -Force | Out-Null
     Put (Join-Path $fixture '.env') "POSTGRES_PASSWORD=fixture-password`nJWT_SECRET=fixture-old-session`nENCRYPTION_SECRET_KEY=fixture-old-encryption`nISAPI_API_KEY=fixture-old-api"
     Initialize-BackupHost $fixture
+    Write-OperationJson (Join-Path $fixture 'runtime\backup-settings.json') @{folderPath = (Join-Path $fixture 'backups'); enabled = $true}
     & $script:DockerProgram run -d --name $script:TestDatabaseContainer --network none --tmpfs /var/lib/postgresql/data -e POSTGRES_DB=hic_backend -e POSTGRES_USER=hic_user -e POSTGRES_PASSWORD=fixture-only postgres:15-alpine > $null
     if ($LASTEXITCODE) { throw 'Fixture PostgreSQL start failed' }
     & $script:DockerProgram volume create $testVolume > $null
-    & $script:DockerProgram run -d --name $script:TestFaceContainer --network none --mount "type=volume,source=$testVolume,target=/app/uploads/faces" --entrypoint sh hr_erp_attendra-backend -c 'sleep 600' > $null
+    & $script:DockerProgram run -d --name $script:TestFaceContainer --network none --mount "type=volume,source=$testVolume,target=/app/uploads/faces" --entrypoint sleep postgres:15-alpine 600 > $null
     if ($LASTEXITCODE) { throw 'Fixture photo container start failed' }
     $ready = $false
     for ($i = 0; $i -lt 30; $i++) {
@@ -52,8 +53,13 @@ try {
     $null = Invoke-BackupSql "CREATE TABLE flyway_schema_history_backend(installed_rank integer, version varchar(50), success boolean); INSERT INTO flyway_schema_history_backend VALUES (42, '42', true); CREATE TABLE fixture(value text); INSERT INTO fixture VALUES ('archived-backend');" 'hic_backend'
     $null = Invoke-BackupSql "CREATE TABLE fixture(value text); INSERT INTO fixture VALUES ('archived-isapi');" 'hic_isapi'
     & $script:DockerProgram exec $script:TestFaceContainer sh -c 'echo archived-photo > /app/uploads/faces/photo.jpg'
-    $archive = Join-Path $fixture 'original.zip'
-    New-BackupSnapshot (Join-Path $fixture 'original') $archive
+    $create = Join-Path $script:OperationsRoot ([Guid]::NewGuid().ToString())
+    New-Item -ItemType Directory -Path $create | Out-Null
+    Invoke-BackupOperation $create 'CREATE'
+    $archive = Join-Path $create 'backup.zip'
+    $summary = Get-Content (Join-Path $fixture 'runtime\backup-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($summary.status -eq 'SUCCESS' -and $summary.lastBackupBytes -eq (Get-Item $archive).Length) 'manual backup reports the size of the downloadable archive'
+    Assert ($summary.totalBackupBytes -eq $summary.lastBackupBytes) 'manual backup is also saved in the configured folder'
     $null = Invoke-BackupSql "UPDATE fixture SET value='current-backend';" 'hic_backend'
     $null = Invoke-BackupSql "UPDATE fixture SET value='current-isapi';" 'hic_isapi'
     & $script:DockerProgram exec $script:TestFaceContainer sh -c 'echo current-photo > /app/uploads/faces/photo.jpg'

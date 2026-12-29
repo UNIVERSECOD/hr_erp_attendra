@@ -41,9 +41,6 @@ function Initialize-BackupHost($ProjectRoot) {
         $script:Faces = Join-Path $script:BackupRoot 'faces'
     } else {
         $script:Mode = 'docker'
-        $script:Compose = @('compose', '--project-directory', $script:BackupRoot, '-f', (Join-Path $script:BackupRoot 'docker-compose.yml'))
-        $override = Join-Path $script:BackupRoot 'runtime\docker-local-ports.yml'
-        if (Test-Path -LiteralPath $override) { $script:Compose += @('-f', $override) }
     }
     $owner = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     $grants = @('*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', "*$($owner):(OI)(CI)F")
@@ -52,9 +49,31 @@ function Initialize-BackupHost($ProjectRoot) {
     if ($LASTEXITCODE) { throw 'Backup iş qovluğunun giriş hüquqları qoruna bilmədi' }
 }
 
+function Set-RunningBackupCompose {
+    $labels = & docker inspect hic_backend --format '{{json .Config.Labels}}'
+    if ($LASTEXITCODE -ne 0) { throw 'İşləyən Attendra Docker quraşdırması tapılmadı.' }
+    $labels = $labels | ConvertFrom-Json
+    $project = [string]$labels.'com.docker.compose.project'
+    $workDir = [string]$labels.'com.docker.compose.project.working_dir'
+    $files = [string]$labels.'com.docker.compose.project.config_files'
+    if (!$project -or !$workDir -or !$files -or [IO.Path]::GetFullPath($workDir).TrimEnd('\') -ne $script:BackupRoot) {
+        throw 'Backup xidməti bu Docker quraşdırmasının Attendra qovluğundan başladılmalıdır.'
+    }
+    $composeArgs = @('compose', '--project-directory', $script:BackupRoot, '-p', $project)
+    $pinnedImages = Join-Path $script:OperationsRoot 'installed-images.json'
+    foreach ($file in $files.Split(',')) {
+        $path = $file.Trim()
+        # A previous restore temporarily appended this generated override to the deployment files.
+        if ([IO.Path]::GetFullPath($path) -eq $pinnedImages) { continue }
+        if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Quraşdırmada istifadə edilmiş Docker Compose faylı tapılmadı.' }
+        $composeArgs += @('-f', $path)
+    }
+    $script:Compose = $composeArgs
+}
+
 function Save-OperationArchive($Job, $Name) {
     $settings = Join-Path $script:BackupRoot 'runtime\backup-settings.json'
-    $destinationRoot = Join-Path $script:BackupRoot 'backups'
+    $destinationRoot = 'C:\AttendraBackups\daily'
     if (Test-Path -LiteralPath $settings) {
         $destinationRoot = [string](Get-Content $settings -Raw -Encoding UTF8 | ConvertFrom-Json).folderPath
     }
@@ -74,10 +93,22 @@ function Save-OperationArchive($Job, $Name) {
     & icacls.exe $destination /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' "*$($owner):F" > $null 2>&1
     if ($LASTEXITCODE) { throw 'Backup faylının giriş hüquqları qoruna bilmədi' }
     if ((Get-FileHash -LiteralPath $destination -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $Job $Name) -Algorithm SHA256).Hash) { throw 'Saxlanılmış backupun yoxlaması keçmədi' }
+    return Get-Item -LiteralPath $destination
+}
+
+function Write-ManualBackupStatus([IO.FileInfo]$Archive) {
+    $total = Get-ChildItem -LiteralPath $Archive.Directory.Parent.FullName -File -Recurse -Force -ErrorAction SilentlyContinue |
+        Measure-Object -Property Length -Sum
+    $now = [DateTimeOffset]::Now.ToString('o')
+    Write-OperationJson (Join-Path $script:BackupRoot 'runtime\backup-status.json') @{
+        status = 'SUCCESS'; message = 'Tam backup yaradıldı.'; updatedAt = $now
+        lastBackupAt = $now; lastBackupBytes = $Archive.Length; totalBackupBytes = [long]$total.Sum
+    }
 }
 
 function Invoke-Compose {
     param([string[]]$Arguments)
+    Set-RunningBackupCompose
     # Windows PowerShell 5.1 wraps normal native stderr progress as ErrorRecord.
     # Suppress progress and rely on the command's exit code, never on its output stream.
     $ErrorActionPreference = 'Continue'
@@ -126,6 +157,7 @@ function Start-BackupApplications([switch]$Reconfigure) {
         if ($Reconfigure) {
             Invoke-Compose -Arguments @('-f', (Join-Path $script:OperationsRoot 'installed-images.json'), 'up', '-d', '--no-deps', '--no-build', '--pull', 'never', 'isapi', 'backend')
         } else {
+            Set-RunningBackupCompose
             & docker start hic_isapi hic_backend > $null 2>&1
             if ($LASTEXITCODE) { throw 'Tətbiq konteynerləri başladılmadı' }
         }
@@ -425,10 +457,11 @@ function Invoke-BackupOperation($Job, $Action) {
             Write-OperationJson (Join-Path $Job 'resume-needed.json') @{ reason = 'snapshot' }
             Stop-BackupApplications
             New-BackupSnapshot (Join-Path $Job 'snapshot') (Join-Path $Job 'backup.zip')
-            Save-OperationArchive $Job 'backup.zip'
+            $savedArchive = Save-OperationArchive $Job 'backup.zip'
         } finally { Start-BackupApplications }
         Wait-BackupHealth
         Remove-Item -LiteralPath (Join-Path $Job 'resume-needed.json')
+        Write-ManualBackupStatus $savedArchive
         Set-OperationStatus $Job 'SUCCESS' 'Backup hazırdır. Bazalar, fotolar və konfiqurasiyalar daxildir'
         return
     }
@@ -447,7 +480,7 @@ function Invoke-BackupOperation($Job, $Action) {
         Stop-BackupApplications
         Set-OperationStatus $Job 'RUNNING' 'Bərpadan əvvəl cari vəziyyətin tam backupu alınır'
         New-BackupSnapshot (Join-Path $Job 'safety') (Join-Path $Job 'before-restore.zip')
-        Save-OperationArchive $Job 'before-restore.zip'
+        $null = Save-OperationArchive $Job 'before-restore.zip'
         Write-OperationJson (Join-Path $Job 'restore-plan.json') $plan
         Write-OperationJson (Join-Path $script:BackupRoot 'runtime\device-removal-paused.json') @{ reason = 'backup-restore'; createdAt = [DateTimeOffset]::Now.ToString('o') }
         foreach ($suffix in @('backend', 'isapi')) {
