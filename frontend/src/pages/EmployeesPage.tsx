@@ -1023,6 +1023,7 @@ export default function EmployeesPage() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">ƏMƏLİYYATLAR</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">ŞƏKİL</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">ƏMƏKDAŞ ID</th>
+                  <th lang="az" scope="col" className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Şəxsi kod</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">AD VƏ SOYAD</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">ATA ADI</th>
                   <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">DEPARTAMENT</th>
@@ -1121,6 +1122,7 @@ export default function EmployeesPage() {
                         />
                       </td>
                       <td className={`px-4 py-3 font-mono text-xs ${emp.employmentStatus === 'TERMINATED' ? 'text-red-600' : 'text-gray-600'}`}>{emp.employeeId}</td>
+                      <td className="max-w-xs break-words px-4 py-3 font-mono text-xs text-gray-600">{emp.personalCode || '—'}</td>
                       <td className={`px-4 py-3 font-semibold ${emp.employmentStatus === 'TERMINATED' ? 'text-red-600' : 'text-gray-800'}`}>{name}</td>
                       <td className="px-4 py-3 text-gray-600">{emp.fatherName || '—'}</td>
                       <td className="px-4 py-3 text-gray-600">{emp.departmentName || '—'}</td>

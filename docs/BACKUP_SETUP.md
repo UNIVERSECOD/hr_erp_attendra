@@ -13,22 +13,11 @@ Backup-a aşağıdakılar daxildir:
 
 ## Bir dəfəlik quraşdırma
 
-1. Layihəni yeniləyin və konteynerləri qurun:
+1. Docker işləyən Windows kompüterində mövcud Attendra layihə qovluğundakı **Backup.cmd** faylını açın. PowerShell-də həmin qovluqdan `.\Backup.cmd` əmri də keçərlidir. «Backup xidməti hazırdır» mesajı xidmətin tətbiqə cavab verdiyini bildirir.
+2. **Parametrlər → Backup** bölməsində serverdəki qovluğun tam yolunu (məsələn, `C:\AttendraBackups`) yazıb yadda saxlayın. Serverin özündə səhifə localhost və ya 127.0.0.1 ünvanında 3000 və ya 3001 portunda açılıbsa, **Qovluq seç** düyməsi də işləyir.
+3. **Backup yarat və endir** düyməsini basın. Tətbiq hazır ZIP-i endirir və serverdə seçilmiş qovluğa saxlayır. «Son backup» sahəsində yaradılma vaxtı və ZIP-in ölçüsü görünür.
 
-   ```powershell
-   git pull --ff-only origin main
-   docker compose up -d --build
-   ```
-
-2. Proqramda **Parametrlər → Backup** bölməsinə keçin. **Qovluq seç** düyməsi ilə Windows qovluğunu seçin (və ya tam yolu əl ilə yazın) və parametrləri yadda saxlayın.
-
-3. PowerShell-i açıb layihə qovluğunda işlədin:
-
-   ```powershell
-   .\scripts\install-backup-task.ps1
-   ```
-
-   Skript gündəlik backup tapşırığı ilə yanaşı, yalnız `127.0.0.1:18765` ünvanında işləyən lokal qovluq seçicisini də quraşdırır və başladır. Qovluq seçicisi yalnız `http://localhost:3000` və `http://127.0.0.1:3000` səhifələrindən gələn sorğuları qəbul edir. Adi sessiyada tapşırıqlar cari istifadəçi hüququ ilə, administrator sessiyasında isə yüksək hüquqla yaradılır. Windows siyasəti tapşırıq yaratmağa icazə verməzsə PowerShell-i Administrator kimi açın. Hər iki halda Docker-ə və seçilən backup qovluğuna giriş olmalıdır. Backup prosesi gizli pəncərədə işləyir.
+Backup xidməti cari Windows istifadəçisinin Docker-ə və seçilmiş qovluğa girişindən istifadə edir. Gündəlik tapşırığın və ya qovluq seçicisinin qeydiyyatı üçün Windows əlavə hüquq tələb edə bilər.
 
 Tapşırıq Windows istifadəçisi daxil olduqdan üç dəqiqə sonra və hər gün saat 04:00-da işə düşür. Docker gec açılarsa skript konteynerlərin hazır olmasını 10 dəqiqəyədək gözləyir. Həmin gün uğurlu backup artıq varsa ikinci surət yaradılmır.
 

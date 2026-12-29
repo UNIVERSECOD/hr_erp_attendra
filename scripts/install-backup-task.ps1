@@ -36,6 +36,9 @@ if (-not (Test-Path -LiteralPath $settingsFile -PathType Leaf)) {
         $settingsFile, $defaultSettings, (New-Object System.Text.UTF8Encoding($false)))
 }
 
+# Manual downloads can work even if the optional scheduled tasks cannot be registered.
+& (Join-Path $PSScriptRoot 'install-backup-worker.ps1') -ProjectRoot $resolvedProjectRoot
+
 $arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$backupScript`" -ProjectRoot `"$resolvedProjectRoot`""
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
 $logonTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
@@ -95,7 +98,6 @@ Register-ScheduledTask `
     -Force | Out-Null
 
 Start-ScheduledTask -TaskName $FolderPickerTaskName
-& (Join-Path $PSScriptRoot 'install-backup-worker.ps1') -ProjectRoot $resolvedProjectRoot
 
 # Task launch is asynchronous. Verify the helper, not just task registration.
 $pickerReady = $false
@@ -109,9 +111,9 @@ do {
     } catch { }
     if (-not $pickerReady) { Start-Sleep -Milliseconds 500 }
 } while (-not $pickerReady -and (Get-Date) -lt $startDeadline)
-if (-not $pickerReady) {
-    throw 'Backup tapşırıqları yaradıldı, amma qovluq seçicisi cavab vermir. Task Scheduler-də qovluq seçici tapşırığını yenidən başladın.'
-}
-
 Write-Host "'$TaskName' tapşırığı quraşdırıldı. İlk backup növbəti girişdən 3 dəqiqə sonra və ya saat 04:00-da işləyəcək."
-Write-Host "'$FolderPickerTaskName' tapşırığı quraşdırıldı və qovluq seçici başladıldı."
+if ($pickerReady) {
+    Write-Host "'$FolderPickerTaskName' tapşırığı quraşdırıldı və qovluq seçici başladıldı."
+} else {
+    Write-Warning 'Qovluq seçicisi cavab vermir. Backup bölməsində qovluğun yolunu əl ilə yazıb yadda saxlayın.'
+}

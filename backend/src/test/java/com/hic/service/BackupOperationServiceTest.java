@@ -42,7 +42,8 @@ class BackupOperationServiceTest {
 
     @Test void missingWorkerFailsBeforeQueueCreation() throws Exception {
         Files.delete(root().resolve("heartbeat.json"));
-        assertThatThrownBy(() -> service.create(null)).isInstanceOf(BadRequestException.class).hasMessageContaining("köməkçisi");
+        assertThatThrownBy(() -> service.create(null)).isInstanceOf(BadRequestException.class).hasMessageContaining("Backup.cmd");
+        try (var files = Files.list(root())) { assertThat(files).isEmpty(); }
     }
 
     @Test void ownershipAndPathTraversalAreRejected() {

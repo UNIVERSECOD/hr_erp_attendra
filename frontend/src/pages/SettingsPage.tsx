@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Layout from '../components/Layout.tsx'
 import { useAuthStore } from '../store/authStore.ts'
 import { t } from '../i18n/index.ts'
@@ -24,6 +24,9 @@ const formatBackupTime = (value: string | null) => {
 }
 
 const BACKUP_FOLDER_PICKER_URL = 'http://127.0.0.1:18765/select-folder'
+const hasLocalFolderPicker = [
+  'http://localhost:3000', 'http://localhost:3001', 'http://127.0.0.1:3000', 'http://127.0.0.1:3001',
+].includes(window.location.origin)
 
 export default function SettingsPage() {
   const { user } = useAuthStore()
@@ -40,6 +43,7 @@ export default function SettingsPage() {
   const [backupLoading, setBackupLoading] = useState(false)
   const [backupSaving, setBackupSaving] = useState(false)
   const [backupFolderSelecting, setBackupFolderSelecting] = useState(false)
+  const [pickerUnavailable, setPickerUnavailable] = useState(false)
   const [backupError, setBackupError] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -148,7 +152,7 @@ export default function SettingsPage() {
 
   const handleBackupFolderSelect = async () => {
     setBackupFolderSelecting(true)
-    setBackupError('')
+    setPickerUnavailable(false)
     try {
       const response = await fetch(BACKUP_FOLDER_PICKER_URL, {
         method: 'POST',
@@ -166,13 +170,20 @@ export default function SettingsPage() {
       setBackupFolderPath(result.path)
       toast.success(t('settings.backupFolderSelected'), t('settings.backupFolderSelectedDesc'))
     } catch {
-      const message = t('settings.backupFolderPickerUnavailableDesc')
-      setBackupError(message)
-      toast.error(t('settings.backupFolderPickerUnavailable'), message)
+      setPickerUnavailable(true)
     } finally {
       setBackupFolderSelecting(false)
     }
   }
+
+  const refreshBackupSummary = useCallback(async () => {
+    try {
+      const { data } = await settingsApi.getBackupSettings()
+      setBackupSettings(data.data)
+    } catch (err) {
+      setBackupError(getApiErrorMessage(err, t('settings.backupLoadFailed')))
+    }
+  }, [])
 
   const handlePasswordChange = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -487,17 +498,21 @@ export default function SettingsPage() {
                       </div>
 
                       <div>
-                        <label className="block text-sm font-medium text-gray-700 mb-1.5">{t('settings.backupFolder')}</label>
+                        <label htmlFor="backup-folder" className="block text-sm font-medium text-gray-700 mb-1.5">{t('settings.backupFolder')}</label>
                         <div className="flex flex-col sm:flex-row gap-2">
                           <input
+                            id="backup-folder"
                             type="text"
                             value={backupFolderPath}
-                            onChange={(event) => setBackupFolderPath(event.target.value)}
+                            onChange={(event) => {
+                              setBackupFolderPath(event.target.value)
+                              setPickerUnavailable(false)
+                            }}
                             disabled={backupSaving || backupFolderSelecting}
                             placeholder="D:\\AttendraBackups\\daily"
                             className="min-w-0 flex-1 border border-gray-200 rounded-lg px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-purple-500 disabled:bg-gray-100"
                           />
-                          <button
+                          {hasLocalFolderPicker && <button
                             type="button"
                             onClick={handleBackupFolderSelect}
                             disabled={backupSaving || backupFolderSelecting}
@@ -507,9 +522,11 @@ export default function SettingsPage() {
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
                             </svg>
                             {backupFolderSelecting ? t('settings.backupFolderSelecting') : t('settings.selectBackupFolder')}
-                          </button>
+                          </button>}
                         </div>
-                        <p className="text-xs text-gray-400 mt-1.5">{t('settings.backupFolderHelp')}</p>
+                        <p className="text-xs text-gray-500 mt-1.5" aria-live="polite">
+                          {t(pickerUnavailable ? 'settings.backupFolderPickerUnavailableDesc' : 'settings.backupFolderHelp')}
+                        </p>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-xl border border-gray-100 p-4">
@@ -538,7 +555,6 @@ export default function SettingsPage() {
                       <p className="mt-5 text-sm text-red-600" role="alert">{backupError}</p>
                     )}
 
-                    <BackupOperationsPanel />
                     <div className="mt-6 flex justify-end">
                       <button
                         onClick={handleBackupSave}
@@ -549,6 +565,7 @@ export default function SettingsPage() {
                         {backupSaving ? t('common.saving') : t('settings.saveBackupSettings')}
                       </button>
                     </div>
+                    <BackupOperationsPanel onCreated={refreshBackupSummary} />
                   </>
                 )}
               </div>

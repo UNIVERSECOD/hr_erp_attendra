@@ -20,6 +20,8 @@ try {
     New-Item -ItemType Directory -Path $project | Out-Null
     Put (Join-Path $project '.env') "POSTGRES_PASSWORD=host-test-only`nJWT_SECRET=original-test-only`nENCRYPTION_SECRET_KEY=original-test-key`nISAPI_API_KEY=original-api-key`nCORS_ALLOWED_ORIGINS=http://localhost:3001"
     Initialize-BackupHost $project
+    $destination = Join-Path $fixtureRoot 'AttendraBackups'
+    Write-OperationJson (Join-Path $project 'runtime\backup-settings.json') @{folderPath = $destination; enabled = $false}
     $keyFile = Join-Path $project 'runtime\device-credential-key'
     Put $keyFile 'fixture-key-kept-separately'
     $script:FakeFace = 'original-photo'
@@ -61,10 +63,21 @@ try {
 
     # Exercise the real container-control helpers, but intercept Docker before any host call.
     $script:DockerTrace = [Collections.Generic.List[string]]::new()
+    $script:ComposeRoot = $project
+    $composeFile = Join-Path $project 'docker-compose.yml'
+    $portOverride = Join-Path $project 'mcg-ports.yml'
+    Put $composeFile 'services: {}'
+    Put $portOverride 'services: {}'
     function docker {
         $script:DockerTrace.Add(($args -join '|'))
         $global:LASTEXITCODE = 0
-        if ($args[0] -eq 'inspect') { return ('sha256:' + ('a' * 64)) }
+        if ($args[0] -eq 'inspect') {
+            if ($args -contains '{{json .Config.Labels}}') {
+                return (@{'com.docker.compose.project'='mcg-test'; 'com.docker.compose.project.working_dir'=$script:ComposeRoot;
+                    'com.docker.compose.project.config_files'="$composeFile,$portOverride"} | ConvertTo-Json -Compress)
+            }
+            return ('sha256:' + ('a' * 64))
+        }
         if ($args[0] -eq 'port') {
             $value = if ($args[1] -eq 'hic_backend') { '127.0.0.1:8082' } else { '127.0.0.1:8081' }
             & powershell.exe -NoProfile -Command "[Console]::WriteLine('$value')"
@@ -76,6 +89,7 @@ try {
     }
     $global:LASTEXITCODE = 0
     Stop-BackupApplications
+    Assert ($script:DockerTrace.Contains("compose|--project-directory|$project|-p|mcg-test|-f|$composeFile|-f|$portOverride|stop|backend|isapi")) 'backup uses the running project and all its Compose files'
     Assert (@($script:DockerTrace | Where-Object { $_.EndsWith('|stop|backend|isapi') }).Count -eq 1) 'stop targets exactly backend and ISAPI; PostgreSQL and web remain running'
     Start-BackupApplications
     Assert ($script:DockerTrace.Contains('start|hic_isapi|hic_backend')) 'ordinary backup resumes existing containers without changing images'
@@ -87,6 +101,11 @@ try {
     Wait-BackupHealth
     Assert ($script:HttpTrace.Contains('http://127.0.0.1:8082/api/health')) 'native process port output is fully consumed before checking exit code'
     Assert ($script:HttpTrace.Contains('http://127.0.0.1:8081/api/devices')) 'ISAPI database endpoint is checked without contacting physical devices'
+    $script:ComposeRoot = $fixtureRoot
+    $script:DockerTrace.Clear()
+    Rejects { Stop-BackupApplications } 'another installation cannot stop these services'
+    Rejects { Start-BackupApplications } 'another installation cannot start these services'
+    Assert (@($script:DockerTrace | Where-Object { $_ -match '^(compose|start)\|' }).Count -eq 0) 'wrong installation leaves containers alone'
     Remove-Item function:Invoke-WebRequest
     Remove-Item function:docker
 
@@ -111,7 +130,10 @@ try {
     Invoke-BackupOperation $createJob 'CREATE'
     Assert ((Get-Content (Join-Path $createJob 'status.json') -Raw | ConvertFrom-Json).state -eq 'SUCCESS') 'create operation completes'
     $createId = [IO.Path]::GetFileName($createJob)
-    Assert (Test-Path (Join-Path $project "backups\attendra-operation-$createId\attendra-backup-$createId.zip")) 'archive is persisted in an operation-specific protected backup directory'
+    $saved = Get-Item -LiteralPath (Join-Path $destination "attendra-operation-$createId\attendra-backup-$createId.zip")
+    $summary = Get-Content (Join-Path $project 'runtime\backup-status.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    Assert ($summary.status -eq 'SUCCESS' -and $summary.lastBackupAt -and $summary.lastBackupBytes -eq $saved.Length) 'manual backup publishes the verified archive size and time'
+    Assert ($summary.totalBackupBytes -eq $saved.Length) 'manual backup accounts for the saved ZIP in the configured folder'
     Assert ($script:Calls[0] -eq 'stop' -and $script:Calls[1] -eq 'start') 'consistent snapshot pauses and resumes applications'
 
     foreach ($rollback in @($false, $true)) {

@@ -143,7 +143,7 @@ public class BackupOperationService {
             if (Files.getLastModifiedTime(root.resolve("heartbeat.json")).toInstant().isBefore(Instant.now().minusSeconds(90))) {
                 throw new IllegalArgumentException();
             }
-        } catch (Exception ex) { throw new BadRequestException("Backup köməkçisi işləmir. Serverdə backup worker quraşdırılmalıdır"); }
+        } catch (Exception ex) { throw new BadRequestException("Backup xidməti cavab vermir. Attendra Docker ilə işləyirsə, serverdə Attendra qovluğundakı Backup.cmd faylını açın və sonra yenidən cəhd edin. Windows Setup quraşdırmasında backup xidmətini administrator yoxlamalıdır."); }
     }
 
     private Path folder(String id) {
@@ -157,7 +157,11 @@ public class BackupOperationService {
     private void atomic(Path path, Object value) throws Exception {
         Path temporary = path.resolveSibling(path.getFileName() + ".tmp");
         json.writeValue(temporary.toFile(), value);
-        Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        try {
+            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException ex) {
+            Files.move(temporary, path, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     private String hash(String value) throws Exception {
