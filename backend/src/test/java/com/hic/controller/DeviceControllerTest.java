@@ -7,7 +7,8 @@ import com.hic.repository.DeviceConfigRepository;
 import com.hic.repository.UserRepository;
 import com.hic.service.DeviceService;
 import com.hic.service.DeviceSyncService;
-import com.hic.service.DoorAttendanceSyncService;
+import com.hic.service.DeviceImportHistoryService;
+import com.hic.util.TenantContext;
 import com.hic.service.HikDeviceUserImportService;
 import com.hic.util.EncryptionUtil;
 import com.hic.util.JwtUtil;
@@ -72,7 +73,7 @@ class DeviceControllerTest {
     private HikDeviceUserImportService hikDeviceUserImportService;
 
     @MockBean
-    private DoorAttendanceSyncService doorAttendanceSyncService;
+    private DeviceImportHistoryService importHistory;
 
     @MockBean
     private EncryptionUtil encryptionUtil;
@@ -103,7 +104,7 @@ class DeviceControllerTest {
         foreign.setTenantId(2L);
         when(deviceConfigRepository.findById(1L)).thenReturn(Optional.of(foreign));
         mockMvc.perform(post("/api/devices/1/" + operation)).andExpect(status().isNotFound());
-        org.mockito.Mockito.verifyNoInteractions(deviceSyncService, doorAttendanceSyncService);
+        org.mockito.Mockito.verifyNoInteractions(deviceSyncService, importHistory);
         verify(deviceConfigRepository, never()).save(any());
     }
 
@@ -235,8 +236,9 @@ class DeviceControllerTest {
                 .andExpect(jsonPath("$.data.success").value(true))
                 .andExpect(jsonPath("$.data.recordsSynced").value(3));
 
-        verify(doorAttendanceSyncService).syncAllDevices(any(), any(), eq(500));
+        verify(importHistory, never()).restore(any());
     }
+
 
     @Test
     void create_storesDevicePasswordEncrypted() throws Exception {

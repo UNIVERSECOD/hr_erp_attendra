@@ -3,9 +3,11 @@ package com.hic.service;
 import com.hic.exception.BadRequestException;
 import com.hic.model.FaceData;
 import com.hic.repository.FaceDataRepository;
+import com.hic.util.TenantContext;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -31,11 +33,13 @@ public class EmployeeFaceImageService {
     @Value("${app.face-images.dir:uploads/faces}")
     private String faceImagesDir;
 
+    @Transactional
     public void saveFaceImage(Long employeeId, MultipartFile file) {
         if (employeeId == null || file == null || file.isEmpty()) {
             return;
         }
         validateFaceImage(file);
+        lockEmployee(employeeId);
 
         String extension = resolveExtension(file);
         String fileName = "emp-" + employeeId + "-" + UUID.randomUUID() + "." + extension;
@@ -67,11 +71,33 @@ public class EmployeeFaceImageService {
         }
     }
 
+    @Transactional
     public void saveFaceImageBytes(Long employeeId, byte[] bytes, String extensionHint) {
         if (employeeId == null || bytes == null || bytes.length == 0) {
             return;
         }
+        lockEmployee(employeeId);
+        writeFaceImageBytes(employeeId, bytes, extensionHint);
+    }
 
+    /** A second import or a manual photo may have committed while the terminal was being read. */
+    @Transactional
+    public boolean saveImportedFaceIfAbsent(Long employeeId, byte[] bytes) {
+        lockEmployee(employeeId);
+        if (hasFaceImage(employeeId)) return false;
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_FACE_IMAGE_SIZE_BYTES) {
+            throw new BadRequestException("Terminal şəkli boşdur və ya ölçü həddini keçir.");
+        }
+        writeFaceImageBytes(employeeId, bytes, "jpg");
+        return true;
+    }
+
+    private void lockEmployee(Long employeeId) {
+        faceDataRepository.lockEmployee(employeeId, TenantContext.getTenantId()).orElseThrow(
+                () -> new BadRequestException("Əməkdaş tapılmadı."));
+    }
+
+    private void writeFaceImageBytes(Long employeeId, byte[] bytes, String extensionHint) {
         String extension = resolveExtension(extensionHint);
         String fileName = "emp-" + employeeId + "-" + UUID.randomUUID() + "." + extension;
         Path targetDir = Paths.get(faceImagesDir).toAbsolutePath().normalize();

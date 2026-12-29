@@ -3,6 +3,7 @@ package com.hic.controller;
 import com.hic.dto.ApiResponse;
 import com.hic.dto.DeviceEmployeeImportDTO;
 import com.hic.service.HikDeviceUserImportService;
+import com.hic.service.DeviceImportHistoryService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -22,6 +23,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class SetupImportController {
 
     private final HikDeviceUserImportService hikDeviceUserImportService;
+    private final DeviceImportHistoryService history;
 
     /**
      * Import employees from all (or selected) devices of a branch.
@@ -33,7 +35,8 @@ public class SetupImportController {
     @PostMapping("/import-employees")
     public ResponseEntity<ApiResponse<DeviceEmployeeImportDTO.ImportResult>> importEmployees(
             @RequestBody DeviceEmployeeImportDTO.ImportRequest request) {
-        return ResponseEntity.ok(ApiResponse.success(
-                hikDeviceUserImportService.importUsersFromBranch(request)));
+        var result = hikDeviceUserImportService.importUsersFromBranch(request);
+        history.restore(result);
+        return ResponseEntity.ok(ApiResponse.success(result));
     }
 }

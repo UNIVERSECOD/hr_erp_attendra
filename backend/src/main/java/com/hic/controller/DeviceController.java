@@ -11,7 +11,8 @@ import com.hic.repository.DeviceConfigRepository;
 import com.hic.service.DeviceService;
 import com.hic.service.AnprAreaConfiguration;
 import com.hic.service.DeviceSyncService;
-import com.hic.service.DoorAttendanceSyncService;
+import com.hic.service.DeviceImportHistoryService;
+import com.hic.dto.DeviceEmployeeImportDTO;
 import com.hic.service.HikDeviceUserImportService;
 import com.hic.util.EncryptionUtil;
 import com.hic.util.TenantContext;
@@ -34,7 +35,7 @@ public class DeviceController {
     private final DeviceSyncService deviceSyncService;
     private final DeviceConfigRepository deviceConfigRepository;
     private final HikDeviceUserImportService hikDeviceUserImportService;
-    private final DoorAttendanceSyncService doorAttendanceSyncService;
+    private final DeviceImportHistoryService importHistory;
     private final EncryptionUtil encryptionUtil;
     private final com.hic.repository.BranchRepository branchRepository;
     private final com.hic.service.DeviceTargetPolicy targetPolicy;
@@ -167,10 +168,6 @@ public class DeviceController {
     public ResponseEntity<ApiResponse<DeviceSyncDTO.SyncResultDTO>> sync(@PathVariable Long id) {
         DeviceConfig backendDevice = requireOwnedDevice(id);
         DeviceSyncDTO.SyncResultDTO result = deviceSyncService.syncDevice(toIsapiId(backendDevice.getDeviceId()));
-        if (result != null && result.isSuccess()) {
-            LocalDateTime end = com.hic.util.AppTimeZone.now();
-            doorAttendanceSyncService.syncAllDevices(end.minusDays(3), end, 500);
-        }
         return ResponseEntity.ok(ApiResponse.success(result));
     }
 
@@ -195,8 +192,14 @@ public class DeviceController {
     @PreAuthorize("hasRole('HEAD_OFFICE_HR')")
     public ResponseEntity<ApiResponse<HikUserInfoSearchDTO.ImportResultDTO>> importUsers(
             @PathVariable Long id) {
-        HikUserInfoSearchDTO.ImportResultDTO result = hikDeviceUserImportService.importUsersFromDevice(id);
-        return ResponseEntity.ok(ApiResponse.success(result));
+        DeviceConfig device = requireOwnedDevice(id);
+        if (device.getBranchId() == null) throw new BadRequestException("Cihaz üçün ərazi seçin.");
+        var result = hikDeviceUserImportService.importUsersFromBranch(
+                new DeviceEmployeeImportDTO.ImportRequest(device.getBranchId(), List.of(id), false));
+        importHistory.restore(result);
+        return ResponseEntity.ok(ApiResponse.success(new HikUserInfoSearchDTO.ImportResultDTO(
+                result.getTotalFetched(), result.getCreated(), result.getSkippedExisting() + result.getSkippedConflict(),
+                result.getErrors(), String.join(" ", result.getMessage(), String.join(" ", result.getHistoryWarnings())).trim())));
     }
 
     private DeviceSyncDTO.DeviceConfigDTO toConfigDTO(DeviceSyncDTO.DeviceUpsertRequest req) {

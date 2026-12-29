@@ -25,6 +25,11 @@ public class CombinedDeviceAttendanceService {
     }
 
     public Result accept(Long tenantId, Employee employee, Long areaId, AttendanceLogEntryDTO punch) {
+        return accept(tenantId, employee, areaId, punch, false);
+    }
+
+    public Result accept(Long tenantId, Employee employee, Long areaId, AttendanceLogEntryDTO punch,
+            boolean initialImport) {
         if (tenantId == null || areaId == null || !tenantId.equals(employee.getTenantId())
                 || punch.getId() == null || punch.getDeviceId() == null || punch.getPunchTime() == null) {
             return Result.SKIPPED;
@@ -37,9 +42,11 @@ public class CombinedDeviceAttendanceService {
 
         if (session == null) {
             var shift = shifts.resolve(employee, day);
-            // Unassigned/unknown schedules also cannot safely imply a scheduled working day.
             String type = ShiftTypes.canonical(shift.shiftType());
-            if (!ShiftTypes.STANDARD.equals(type) && !ShiftTypes.NIGHT.equals(type)) return Result.SKIPPED;
+            // Initial import can restore actual scans before HR assigns a timetable.
+            boolean unassigned = initialImport && shift.timetableId() == null
+                    && (shift.shiftType() == null || shift.shiftType().isBlank());
+            if (!unassigned && !ShiftTypes.STANDARD.equals(type) && !ShiftTypes.NIGHT.equals(type)) return Result.SKIPPED;
             if (logs.findByTenantIdAndEntryPunchId(tenantId, punch.getId()).isPresent()
                     || logs.existsByTenantIdAndExitPunchId(tenantId, punch.getId())) return Result.SKIPPED;
             session = new AttendanceLog();

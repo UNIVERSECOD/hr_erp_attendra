@@ -176,6 +176,7 @@ class EmployeeServiceTest {
 
     @Test
     void create_validDTO_savesEmployee() {
+        testEmployeeDTO.setPersonalCode(" 0017-A ");
         when(departmentRepository.existsById(1L)).thenReturn(true);
         when(employeeRepository.count()).thenReturn(0L);
         when(employeeRepository.save(any(Employee.class))).thenAnswer(inv -> {
@@ -189,6 +190,7 @@ class EmployeeServiceTest {
 
         assertThat(result).isNotNull();
         assertThat(result.getFirstName()).isEqualTo("John");
+        assertThat(result.getPersonalCode()).isEqualTo("0017-A");
         assertThat(result.getEmploymentStatus()).isEqualTo(EmploymentStatus.ACTIVE);
         verify(employeeRepository).save(any(Employee.class));
         verify(isapiEmployeeUserSyncService, never()).syncEmployee(any(Employee.class), anyList());
@@ -377,6 +379,8 @@ class EmployeeServiceTest {
 
     @Test
     void update_existingEmployee_updatesAndReturns() {
+        testEmployee.setPersonalCode("0017");
+        testEmployeeDTO.setPersonalCode("");
         when(employeeRepository.findById(1L)).thenReturn(Optional.of(testEmployee));
         when(departmentRepository.existsById(1L)).thenReturn(true);
         when(employeeRepository.save(any(Employee.class))).thenReturn(testEmployee);
@@ -384,6 +388,7 @@ class EmployeeServiceTest {
 
         testEmployeeDTO.setFirstName("Jane");
         EmployeeResponseDTO result = employeeService.update(1L, testEmployeeDTO);
+        assertThat(result.getPersonalCode()).isNull();
 
         assertThat(result).isNotNull();
         verify(employeeRepository).save(any(Employee.class));
@@ -415,6 +420,7 @@ class EmployeeServiceTest {
 
     @Test
     void update_preservesFieldsThatAreNotEditableInTheEmployeeForm() {
+        testEmployee.setPersonalCode("00023");
         testEmployee.setCardId("CARD-100");
         testEmployee.setFaceId("FACE-100");
         testEmployee.setGroupName("Legacy group");
@@ -424,6 +430,7 @@ class EmployeeServiceTest {
         EmployeeResponseDTO result = employeeService.update(1L, testEmployeeDTO);
 
         assertThat(result.getCardId()).isEqualTo("CARD-100");
+        assertThat(result.getPersonalCode()).isEqualTo("00023");
         assertThat(result.getFaceId()).isEqualTo("FACE-100");
         assertThat(result.getGroupName()).isEqualTo("Legacy group");
     }

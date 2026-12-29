@@ -46,6 +46,7 @@ interface EmployeeFormData {
   gender: string
   finNumber: string
   serialNumber: string
+  personalCode: string
   birthDate: string
   positionId: number | ''
   departmentId: number | ''
@@ -88,6 +89,7 @@ const defaultForm: EmployeeFormData = {
   gender: '',
   finNumber: '',
   serialNumber: '',
+  personalCode: '',
   birthDate: '',
   positionId: '',
   departmentId: '',
@@ -300,6 +302,7 @@ export default function EmployeesPage() {
       gender: emp.gender || '',
       finNumber: emp.finNumber || '',
       serialNumber: emp.serialNumber || '',
+      personalCode: emp.personalCode || '',
       birthDate: emp.birthDate || '',
       positionId: emp.positionId || '',
       departmentId: emp.departmentId || '',
@@ -570,6 +573,7 @@ export default function EmployeesPage() {
         gender: form.gender,
         finNumber: form.finNumber.trim(),
         serialNumber: form.serialNumber,
+        personalCode: form.personalCode.trim(),
         birthDate: form.birthDate || undefined,
         departmentId: Number(form.departmentId),
         positionId: form.positionId ? Number(form.positionId) : undefined,
@@ -1244,6 +1248,16 @@ export default function EmployeesPage() {
                   {fieldErrors.finNumber && (
                     <p id="employee-fin-error" className="mt-1 text-xs text-red-600" role="alert">{fieldErrors.finNumber}</p>
                   )}
+                </div>
+                <div>
+                  <label htmlFor="employee-personal-code" className="block text-xs font-semibold text-gray-500 mb-1">Şəxsi kod</label>
+                  <input
+                    id="employee-personal-code"
+                    value={form.personalCode}
+                    maxLength={128}
+                    onChange={(e) => setFormField('personalCode', e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
+                  />
                 </div>
                 <div>
                   <label htmlFor="employee-first-name" className="block text-xs font-semibold text-gray-500 mb-1">

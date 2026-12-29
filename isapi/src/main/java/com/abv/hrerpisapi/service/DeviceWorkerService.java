@@ -45,7 +45,7 @@ public class DeviceWorkerService {
         log.info("ActionLog.device.alertStream.startAll.ended count={}", activeThreads.size());
     }
 
-    public void startDevice(DeviceEntity device) {
+    public synchronized void startDevice(DeviceEntity device) {
         targetPolicy.requireAllowed(device.getIp());
         Thread existing = activeThreads.get(device.getId());
         if (existing != null) {
@@ -74,7 +74,7 @@ public class DeviceWorkerService {
                 device.getId(), device.getIp(), disconnectBackoffBaseSeconds, deployExceedMaxBackoffSeconds);
     }
 
-    public void stopDevice(Long deviceId) {
+    public synchronized void stopDevice(Long deviceId) {
         Thread t = activeThreads.remove(deviceId);
         IsapiAlertStreamRunner runner = activeRunners.remove(deviceId);
         if (runner != null) {
@@ -86,7 +86,7 @@ public class DeviceWorkerService {
         }
     }
 
-    public void restartDevice(DeviceEntity device) {
+    public synchronized void restartDevice(DeviceEntity device) {
         Thread t = activeThreads.remove(device.getId());
         IsapiAlertStreamRunner runner = activeRunners.remove(device.getId());
         if (runner != null) {

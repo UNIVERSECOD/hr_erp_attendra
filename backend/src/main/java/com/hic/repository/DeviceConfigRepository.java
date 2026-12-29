@@ -10,6 +10,7 @@ import java.util.Optional;
 @Repository
 public interface DeviceConfigRepository extends JpaRepository<DeviceConfig, Long> {
     // Tenant-aware methods
+    Optional<DeviceConfig> findByTenantIdAndId(Long tenantId, Long id);
     List<DeviceConfig> findByTenantId(Long tenantId);
     List<DeviceConfig> findByTenantIdAndBranchId(Long tenantId, Long branchId);
     List<DeviceConfig> findByTenantIdAndStatus(Long tenantId, String status);

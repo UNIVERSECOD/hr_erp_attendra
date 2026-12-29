@@ -1,0 +1,2 @@
+ALTER TABLE device_cursors ADD COLUMN history_start TIMESTAMP WITH TIME ZONE;
+ALTER TABLE device_cursors ADD COLUMN history_through TIMESTAMP WITH TIME ZONE;

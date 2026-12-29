@@ -102,11 +102,26 @@ public class IsapiClient {
                                                 long afterSerialNo,
                                                 int maxResults)
             throws IOException, InterruptedException {
+        return searchAcsEvents(device, startTime, OffsetDateTime.now(), afterSerialNo, maxResults, false);
+    }
+
+    /** A fixed time window makes retries stable. A busy window is subdivided by the caller. */
+    public List<ParsedAcsEvent> searchHistoryWindow(DeviceEntity device, OffsetDateTime startTime,
+                                                    OffsetDateTime endTime, int pageSize)
+            throws IOException, InterruptedException {
+        return searchAcsEvents(device, startTime, endTime, 0, pageSize, true);
+    }
+
+    public static class HistoryWindowTooLargeException extends IOException {}
+
+    private List<ParsedAcsEvent> searchAcsEvents(DeviceEntity device, OffsetDateTime startTime,
+            OffsetDateTime endTime, long afterSerialNo, int maxResults, boolean backfill)
+            throws IOException, InterruptedException {
 
         ZoneOffset deviceOffset = OffsetDateTime.now().getOffset();
 
         OffsetDateTime startForDevice = startTime.withOffsetSameInstant(deviceOffset);
-        OffsetDateTime endForDevice = OffsetDateTime.now().withOffsetSameInstant(deviceOffset);
+        OffsetDateTime endForDevice = endTime.withOffsetSameInstant(deviceOffset);
 
         String start = formatIsapiDateTime(startForDevice);
         String end = formatIsapiDateTime(endForDevice);
@@ -120,7 +135,9 @@ public class IsapiClient {
         int filteredBySerialGuard = 0;
 
         for (int page = 0; page < MAX_HISTORY_PAGES; page++) {
-            String body = buildAcsEventBody(searchId, start, end, searchResultPosition, cappedResults);
+            // An initial import needs both face and card events, regardless of the live poll filter.
+            String body = buildAcsEventBody(searchId, start, end, searchResultPosition, cappedResults,
+                    backfill ? 0 : historyMinor);
 
             log.info("AcsEvent history request device={} endpoint={} searchID={} position={} maxResults={} major={} minor={} startTime={} endTime={}",
                     device.getId(), ACS_EVENT_ENDPOINT, searchId, searchResultPosition, cappedResults,
@@ -151,6 +168,9 @@ public class IsapiClient {
                     device.getId(), totalMatches, numOfMatches, responseStatus);
 
             JsonNode events = acsEvent.path("InfoList");
+            if (backfill && (acsEvent.isMissingNode() || numOfMatches != events.size())) {
+                throw new IOException("Incomplete history page");
+            }
             if (events.isArray()) {
                 for (JsonNode node : events) {
                     long serialNo = node.path("serialNo").asLong(-1);
@@ -162,14 +182,22 @@ public class IsapiClient {
                     }
 
                     try {
-                        result.add(parseHistoryEvent(node));
+                        ParsedAcsEvent parsed = parseHistoryEvent(node);
+                        if (backfill && (parsed.serialNo() < 0 || parsed.eventTime() == null)) {
+                            throw new IOException("History event lacks a serial number or timestamp");
+                        }
+                        result.add(parsed);
                     } catch (Exception e) {
+                        if (backfill) throw new IOException("Invalid event in history page", e);
                         log.warn("Failed to parse history event serialNo={}: {}", serialNo, e.getMessage());
                     }
                 }
             }
 
-            if (numOfMatches <= 0 || !"MORE".equalsIgnoreCase(responseStatus)) {
+            boolean more = "MORE".equalsIgnoreCase(responseStatus) ||
+                    (backfill && searchResultPosition + numOfMatches < totalMatches);
+            if (backfill && more && numOfMatches <= 0) throw new IOException("History pagination stalled");
+            if (numOfMatches <= 0 || !more) {
                 exceededPageLimit = false;
                 break;
             }
@@ -184,8 +212,7 @@ public class IsapiClient {
         }
 
         if (exceededPageLimit) {
-            log.warn("Stopped AcsEvent history pagination after reaching safety page limit: device={} pages={}.",
-                    device.getId(), MAX_HISTORY_PAGES);
+            throw new HistoryWindowTooLargeException();
         }
         if (filteredBySerialGuard > 0) {
             log.info("AcsEvent history serial guard filtered {} event(s) for device={} afterSerialNo={}",
@@ -263,9 +290,11 @@ public class IsapiClient {
                 continue;
             }
 
-            String faceUrl = list.get(0).path("faceURL").asText("");
-            if (!faceUrl.isBlank()) {
-                return Optional.of(faceUrl);
+            for (JsonNode match : list) {
+                String faceUrl = match.path("faceURL").asText("");
+                if (employeeNo.equals(match.path("FPID").asText()) && !faceUrl.isBlank()) {
+                    return Optional.of(faceUrl);
+                }
             }
         }
 
@@ -432,6 +461,9 @@ public class IsapiClient {
                 + URLEncoder.encode(employeeNo, StandardCharsets.UTF_8);
 
         HttpResponse<byte[]> resp = clientFor(device).getBytes(path);
+        if (resp.statusCode() == 401 || resp.statusCode() == 403 || resp.statusCode() >= 500) {
+            throw new IOException("Face download failed with HTTP " + resp.statusCode());
+        }
         if (resp.statusCode() != 200 || resp.body() == null || resp.body().length == 0) {
             log.warn("FDSetUp image download failed for device {} employeeNo {} status {}",
                     device.getId(), employeeNo, resp.statusCode());
@@ -931,14 +963,14 @@ public class IsapiClient {
                                      String start,
                                      String end,
                                      int searchResultPosition,
-                                     int maxResults) {
+                                     int maxResults, int minor) {
 
         Map<String, Object> cond = new LinkedHashMap<>();
         cond.put("searchID", searchId);
         cond.put("searchResultPosition", searchResultPosition);
         cond.put("maxResults", maxResults);
         cond.put("major", historyMajor);
-        cond.put("minor", historyMinor);
+        cond.put("minor", minor);
         cond.put("startTime", start);
         cond.put("endTime", end);
 

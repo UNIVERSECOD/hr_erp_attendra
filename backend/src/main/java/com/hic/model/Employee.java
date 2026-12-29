@@ -55,6 +55,9 @@ public class Employee {
     @Column(name = "fin_number")
     private String finNumber;
 
+    @Column(name = "personal_code", length = 128)
+    private String personalCode;
+
     @Column(name = "face_id")
     private String faceId;
 

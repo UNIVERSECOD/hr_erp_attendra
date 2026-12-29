@@ -70,13 +70,26 @@ public class DoorAttendanceSyncService {
             LocalDateTime end,
             Integer limit
     ) {
+        return syncDevices(start, end, limit, null);
+    }
+
+    public DoorAttendanceSyncResultDTO syncImportedDevices(LocalDateTime start, LocalDateTime end,
+            Map<Long, DeviceImportHistoryService.ImportedDevice> selected) {
+        if (TenantContext.getTenantId() == null || selected == null) {
+            throw new IllegalArgumentException("A tenant and imported device selection are required");
+        }
+        return syncDevices(start, end, DEFAULT_LIMIT, selected);
+    }
+
+    private DoorAttendanceSyncResultDTO syncDevices(LocalDateTime start, LocalDateTime end, Integer limit,
+            Map<Long, DeviceImportHistoryService.ImportedDevice> selected) {
         Long tenantId = TenantContext.getTenantId();
         Object lock = tenantId != null
                 ? tenantSyncLocks.computeIfAbsent(tenantId, ignored -> new Object())
                 : nullTenantSyncLock;
         synchronized (lock) {
             DoorAttendanceSyncService runner = self != null ? self : this;
-            return runner.syncAllDevicesInTransaction(start, end, limit);
+            return runner.syncAllDevicesInTransaction(start, end, limit, selected);
         }
     }
 
@@ -84,7 +97,8 @@ public class DoorAttendanceSyncService {
     public DoorAttendanceSyncResultDTO syncAllDevicesInTransaction(
             LocalDateTime start,
             LocalDateTime end,
-            Integer limit
+            Integer limit,
+            Map<Long, DeviceImportHistoryService.ImportedDevice> selected
     ) {
         int effectiveLimit = limit == null || limit <= 0 ? DEFAULT_LIMIT : limit;
         Long tenantId = TenantContext.getTenantId();
@@ -112,10 +126,18 @@ public class DoorAttendanceSyncService {
         Map<Long, Long> areaByIsapiId = new HashMap<>();
 
         for (DeviceConfig device : activeDevicesWithRoles) {
+            var imported = selected == null ? null : selected.get(device.getId());
+            if (selected != null && imported == null) continue;
             Long isapiDeviceId = toIsapiDeviceId(device);
             if (isapiDeviceId == null) {
                 log.warn("Skipping device config id={} — missing/invalid ISAPI deviceId={}", device.getId(), device.getDeviceId());
                 continue;
+            }
+            if (imported != null && (imported.bridgeId() != isapiDeviceId
+                    || !java.util.Objects.equals(device.getBranchId(), imported.areaId())
+                    || !java.util.Objects.equals(device.getDoorRole(), imported.role())
+                    || !java.util.Objects.equals(device.getAttendanceRoleSince(), imported.roleSince()))) {
+                throw new IllegalStateException("Device assignment changed during import");
             }
             if (device.isAnpr()) {
                 if (tenantId != null) {
@@ -133,7 +155,7 @@ public class DoorAttendanceSyncService {
             try {
                 terminalPunches = fetchPunchesInRange(isapiDeviceId, start, end, effectiveLimit);
             } catch (com.hic.exception.DeviceSyncException | com.hic.exception.UpstreamApiException exception) {
-                if (anprAreas.isEmpty()) throw exception;
+                if (selected != null || anprAreas.isEmpty()) throw exception;
                 log.warn("Could not read terminal punches from bridge device {}", isapiDeviceId);
                 continue;
             }
@@ -141,7 +163,7 @@ public class DoorAttendanceSyncService {
                     .stream()
                     .filter(p -> isapiDeviceId.equals(p.getDeviceId()))
                     .filter(p -> p.getPunchTime() != null && p.getEmployeeNo() != null)
-                    .filter(p -> device.getAttendanceRoleSince() == null
+                    .filter(p -> (imported != null && imported.firstCombinedAssignment()) || device.getAttendanceRoleSince() == null
                             || !toLocalDateTime(p.getPunchTime()).isBefore(device.getAttendanceRoleSince()))
                     .toList());
         }
@@ -167,13 +189,19 @@ public class DoorAttendanceSyncService {
             Long backendDeviceConfigId = punch.getDeviceId() != null
                     ? backendIdByIsapiId.getOrDefault(punch.getDeviceId(), punch.getDeviceId())
                     : null;
-            Employee employee = resolveEmployee(tenantId, backendDeviceConfigId, punch.getEmployeeNo());
-            if (employee == null) {
+            Long employeeId;
+            if (selected == null) {
+                Employee employee = resolveEmployee(tenantId, backendDeviceConfigId, punch.getEmployeeNo());
+                employeeId = employee == null ? null : employee.getId();
+            } else {
+                employeeId = selected.get(backendDeviceConfigId).employees().get(code);
+            }
+            if (employeeId == null) {
                 skippedPunches++;
                 unresolvedEmployeeNos.add(code);
                 continue;
             }
-            punchesByEmployeeId.computeIfAbsent(employee.getId(), ignored -> new ArrayList<>()).add(punch);
+            punchesByEmployeeId.computeIfAbsent(employeeId, ignored -> new ArrayList<>()).add(punch);
         }
 
         skippedEmployees = unresolvedEmployeeNos.size();
@@ -185,6 +213,7 @@ public class DoorAttendanceSyncService {
             if (employee == null) {
                 continue;
             }
+            Map<LocalDate, Boolean> protectedDays = new HashMap<>();
 
             List<AttendanceLogSyncDTO.AttendanceLogEntryDTO> employeePunches = entry.getValue().stream()
                     .sorted(Comparator
@@ -197,6 +226,13 @@ public class DoorAttendanceSyncService {
             for (AttendanceLogSyncDTO.AttendanceLogEntryDTO punch : employeePunches) {
                 LocalDateTime punchTime = toLocalDateTime(punch.getPunchTime());
                 String role = deviceRolesByIsapiId.get(punch.getDeviceId());
+                if (selected != null && protectedDays.computeIfAbsent(punchTime.toLocalDate(), day ->
+                        attendanceLogRepository.hasManualSessionOnDay(tenantId, employee.getId(),
+                                day.atStartOfDay(), day.plusDays(1).atStartOfDay()))) {
+                    skippedPunches++;
+                    continue;
+                }
+
                 Long punchArea = areaByIsapiId.get(punch.getDeviceId());
                 if (tenantId != null && punchArea != null && anprAreas.containsKey(punchArea)
                         && anprAttendance.captureTerminal(tenantId, employee, punchArea,
@@ -206,7 +242,7 @@ public class DoorAttendanceSyncService {
 
                 if ("BOTH".equalsIgnoreCase(role)) {
                     var result = combinedDeviceAttendanceService.accept(
-                            tenantId, employee, areaByIsapiId.get(punch.getDeviceId()), punch);
+                            tenantId, employee, areaByIsapiId.get(punch.getDeviceId()), punch, selected != null);
                     if (result.skipped()) skippedPunches++;
                     if (result.changed()) {
                         createdLogs++;
@@ -222,6 +258,11 @@ public class DoorAttendanceSyncService {
                         employee.getTenantId(), employee.getId(), punchTime).orElse(null);
                 AttendanceLog openLog = boundary != null && boundary.getCheckOutTime() == null
                         && !Boolean.TRUE.equals(boundary.getManualOverride()) ? boundary : null;
+                if (selected != null && openLog != null) {
+                    Long entryArea = openLog.getAreaSnapshotId() != null ? openLog.getAreaSnapshotId()
+                            : areaByIsapiId.get(parseLongSafe(openLog.getDeviceId()));
+                    if (entryArea == null || !entryArea.equals(areaByIsapiId.get(punch.getDeviceId()))) openLog = null;
+                }
 
                 if ("ENTRY".equals(role)) {
                     if (isEntryPunchProcessed(tenantId, punch.getId())) {
@@ -343,7 +384,7 @@ public class DoorAttendanceSyncService {
             recalcDatesByEmployee.computeIfAbsent(day.employee(), ignored -> new HashSet<>())
                     .addAll(AttendanceDayAllocation.affectedDates(projected, projected.getShiftType()));
         }
-        refreshOpenSessionStatuses(tenantId, recalcDatesByEmployee);
+        if (selected == null) refreshOpenSessionStatuses(tenantId, recalcDatesByEmployee);
 
         int recalculatedDays = 0;
         for (Map.Entry<Long, Set<LocalDate>> entry : recalcDatesByEmployee.entrySet()) {
@@ -591,7 +632,7 @@ public class DoorAttendanceSyncService {
     }
 
     private String normalizeEmployeeCode(String employeeCode) {
-        return employeeCode == null ? null : employeeCode.trim().toUpperCase();
+        return employeeCode == null ? null : employeeCode.trim().toUpperCase(java.util.Locale.ROOT);
     }
 
     /**

@@ -30,6 +30,12 @@ public class DeviceCursorEntity {
     @Column(name = "last_poll_time")
     private OffsetDateTime lastPollTime;
 
+    @Column(name = "history_start")
+    private OffsetDateTime historyStart;
+
+    @Column(name = "history_through")
+    private OffsetDateTime historyThrough;
+
     @Column(name = "online", nullable = false)
     private boolean online;
 }

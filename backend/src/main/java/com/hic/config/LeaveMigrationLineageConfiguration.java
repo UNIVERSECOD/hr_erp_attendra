@@ -28,12 +28,20 @@ public class LeaveMigrationLineageConfiguration {
                 String location = MAIN_LOCATION;
                 try (var tables = connection.getMetaData().getTables(null, schema, table, new String[]{"TABLE"})) {
                     if (tables.next()) {
-                        try (var statement = connection.prepareStatement("SELECT script, checksum FROM "
-                                + quote(schema) + "." + quote(table)
-                                + " WHERE version IN ('043', '43') AND success = TRUE");
+                        String historyTable = quote(schema) + "." + quote(table);
+                        try (var statement = connection.prepareStatement("SELECT script, checksum, "
+                                + "EXISTS (SELECT 1 FROM " + historyTable
+                                + " WHERE version IN ('053', '53') AND script = 'V053__employee_personal_code.sql' AND success), "
+                                + "EXISTS (SELECT 1 FROM " + historyTable + " WHERE version IN ('052', '52') AND success) "
+                                + "FROM " + historyTable + " WHERE version IN ('043', '43') AND success = TRUE");
                              var history = statement.executeQuery()) {
                             if (history.next()) {
                                 location = locationFor(history.getString(1), (Integer) history.getObject(2));
+                                // MCG can install the shared personal-code migration directly after V043.
+                                // On its first upgrade to main, apply the pending main migrations normally.
+                                if (OPENING_LOCATION.equals(location) && history.getBoolean(3) && !history.getBoolean(4)) {
+                                    configuration.outOfOrder(true);
+                                }
                                 if (history.next()) throw new IllegalStateException("Multiple successful V043 migrations");
                             }
                         }

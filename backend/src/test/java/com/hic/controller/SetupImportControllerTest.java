@@ -33,6 +33,9 @@ class SetupImportControllerTest {
     private HikDeviceUserImportService hikDeviceUserImportService;
 
     @MockBean
+    private com.hic.service.DeviceImportHistoryService history;
+
+    @MockBean
     private JwtUtil jwtUtil;
 
     @MockBean
@@ -58,5 +61,6 @@ class SetupImportControllerTest {
                 .andExpect(jsonPath("$.data.branchId").value(10));
 
         verify(hikDeviceUserImportService).importUsersFromBranch(any());
+        verify(history).restore(result);
     }
 }

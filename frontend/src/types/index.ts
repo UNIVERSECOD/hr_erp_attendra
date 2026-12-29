@@ -60,6 +60,7 @@ export interface Employee {
   faceId?: string
   cardId?: string
   serialNumber?: string
+  personalCode?: string
   contractNumber?: string
   branchId?: number
   branchName?: string

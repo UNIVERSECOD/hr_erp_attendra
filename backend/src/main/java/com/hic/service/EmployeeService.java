@@ -380,6 +380,11 @@ public class EmployeeService {
         employee.setMobilePhone(dto.getMobilePhone());
         employee.setEmail(dto.getEmail());
         employee.setFinNumber(dto.getFinNumber());
+        // Older clients omit this optional field. The form sends an empty string to clear it.
+        if (dto.getPersonalCode() != null) {
+            String code = dto.getPersonalCode().strip();
+            employee.setPersonalCode(code.isEmpty() ? null : code);
+        }
         if (dto.getFaceId() != null) {
             employee.setFaceId(dto.getFaceId());
         }
@@ -443,6 +448,7 @@ public class EmployeeService {
                 .ifPresent(dto::setFaceImageUrl);
         dto.setCardId(employee.getCardId());
         dto.setSerialNumber(employee.getSerialNumber());
+        dto.setPersonalCode(employee.getPersonalCode());
         dto.setContractNumber(employee.getContractNumber());
         dto.setBranchId(employee.getBranchId());
         List<Long> areaIds = areaBatch.areaIdsByEmployee().getOrDefault(employee.getId(), List.of());
