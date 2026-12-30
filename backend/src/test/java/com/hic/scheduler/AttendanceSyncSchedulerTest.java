@@ -29,6 +29,7 @@ class AttendanceSyncSchedulerTest {
 
     @Mock
     private DoorAttendanceSyncService doorAttendanceSyncService;
+    @Mock private com.hic.service.ErrorJournal errorJournal;
 
     @InjectMocks
     private AttendanceSyncScheduler scheduler;

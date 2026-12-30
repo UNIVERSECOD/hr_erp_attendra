@@ -18,6 +18,7 @@ public class EmployeeDeviceRemovalService {
     private final DeviceConfigRepository devices;
     private final EmployeeDeviceRemovalJobRepository jobs;
     private final EmployeeRemovalDeviceClient client;
+    private final ErrorJournal errorJournal;
     private final TransactionTemplate transaction;
 
     public EmployeeTerminationResultDTO terminate(Employee employee, Set<Long> targetIds) {
@@ -98,8 +99,13 @@ public class EmployeeDeviceRemovalService {
                 job.setLastError(null);
             } catch (RuntimeException ex) {
                 // Do not persist upstream response bodies, device credentials or biometric data.
-                job.setLastError(ex instanceof IllegalStateException ? ex.getMessage()
-                        : "Cihazdan silinmə alınmadı; avtomatik təkrar gözlənilir");
+                String reason = ex instanceof IllegalStateException ? ex.getMessage()
+                        : "Cihazdan silinmə alınmadı; avtomatik təkrar gözlənilir";
+                if (manual || !Objects.equals(job.getLastError(), reason)) {
+                    errorJournal.failure(ErrorJournal.Source.DEVICE, "Əməkdaşın terminaldan silinməsi",
+                            "Cihazdan silinmə tamamlanmadı, təkrar gözlənilir.", job.getDeviceConfigId(), job.getEmployeeId(), ex);
+                }
+                job.setLastError(reason);
                 job.setNextAttemptAt(AppTimeZone.now().plusMinutes(1));
             }
             jobs.save(job);

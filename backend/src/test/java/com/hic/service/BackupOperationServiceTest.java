@@ -23,7 +23,7 @@ class BackupOperationServiceTest {
         when(tenants.count()).thenReturn(1L);
         Files.createDirectories(root());
         Files.writeString(root().resolve("heartbeat.json"), "{}");
-        service = new BackupOperationService(runtime.toString(), json, tenants);
+        service = new BackupOperationService(runtime.toString(), json, tenants, mock(ErrorJournal.class));
     }
     @AfterEach void cleanup() { TenantContext.clear(); }
     Path root() { return runtime.resolve("backup-operations"); }

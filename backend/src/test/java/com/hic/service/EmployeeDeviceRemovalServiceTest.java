@@ -19,6 +19,7 @@ class EmployeeDeviceRemovalServiceTest {
     DeviceConfigRepository devices = mock(DeviceConfigRepository.class);
     EmployeeDeviceRemovalJobRepository jobs = mock(EmployeeDeviceRemovalJobRepository.class);
     EmployeeRemovalDeviceClient client = mock(EmployeeRemovalDeviceClient.class);
+    ErrorJournal errorJournal = mock(ErrorJournal.class);
     PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     List<EmployeeDeviceRemovalJob> stored = new ArrayList<>();
     Employee employee = new Employee();
@@ -28,7 +29,7 @@ class EmployeeDeviceRemovalServiceTest {
     @BeforeEach
     void setup() {
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        service = new EmployeeDeviceRemovalService(employees, devices, jobs, client, new TransactionTemplate(manager));
+        service = new EmployeeDeviceRemovalService(employees, devices, jobs, client, errorJournal, new TransactionTemplate(manager));
         employee.setId(4L);
         employee.setTenantId(1L);
         employee.setEmployeeId("EMP0004");
@@ -76,7 +77,7 @@ class EmployeeDeviceRemovalServiceTest {
         job.setNextAttemptAt(AppTimeZone.now().minusMinutes(1));
         when(jobs.findDueIds(eq(1L), any(), any())).thenReturn(List.of(job.getId()));
         // New service instance demonstrates that progress does not depend on an in-memory queue.
-        new EmployeeDeviceRemovalService(employees, devices, jobs, client,
+        new EmployeeDeviceRemovalService(employees, devices, jobs, client, errorJournal,
                 new TransactionTemplate(manager)).processDue(1L);
         assertThat(job.isCompleted()).isTrue();
         assertThat(job.getLastError()).isNull();

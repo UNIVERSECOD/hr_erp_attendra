@@ -45,6 +45,7 @@ public class DeviceEmployeeAssignmentService {
     private final EmployeeAreaAssignmentService employeeAreaAssignmentService;
     private final IsapiEmployeeUserSyncService isapiEmployeeUserSyncService;
     private final EmployeeFaceDeviceSyncService employeeFaceDeviceSyncService;
+    private final ErrorJournal errorJournal;
 
     @Transactional(readOnly = true)
     public AssignmentView getAssignments(Long deviceConfigId) {
@@ -178,6 +179,8 @@ public class DeviceEmployeeAssignmentService {
                 result.setSucceeded(result.getSucceeded() + 1);
             } catch (RuntimeException ex) {
                 result.setFailed(result.getFailed() + 1);
+                errorJournal.failure(ErrorJournal.Source.DEVICE, "Əməkdaşın qeydiyyatı",
+                        "Terminal əməkdaş qeydiyyatını tamamlamadı.", device.getId(), employee.getId(), ex);
                 result.getErrors().add(employeeLabel(employee) + ": " + safeMessage(ex));
                 continue;
             }
@@ -192,6 +195,8 @@ public class DeviceEmployeeAssignmentService {
                 }
             } catch (RuntimeException ex) {
                 result.setFacesFailed(result.getFacesFailed() + 1);
+                errorJournal.failure(ErrorJournal.Source.DEVICE, "Üz şəklinin göndərilməsi",
+                        "Terminal üz şəklini qəbul etmədi.", device.getId(), employee.getId(), ex);
                 result.getErrors().add(employeeLabel(employee) + " (şəkil): " + safeMessage(ex));
             }
         }
@@ -237,7 +242,7 @@ public class DeviceEmployeeAssignmentService {
                 isapiEmployeeUserSyncService.syncEmployee(employee, List.of(isapiDeviceId));
                 result.setUsersSynced(result.getUsersSynced() + 1);
             } catch (RuntimeException ex) {
-                addEmployeeSyncFailure(result, device, ex);
+                addEmployeeSyncFailure(result, device, "Əməkdaşın qeydiyyatı", ex);
                 continue;
             }
 
@@ -252,9 +257,11 @@ public class DeviceEmployeeAssignmentService {
                 } else {
                     result.setFailedDevices(result.getFailedDevices() + 1);
                     result.getErrors().add(deviceLabel(device) + ": ISAPI üz sinxronizasiyası konfiqurasiya edilməyib");
+                    errorJournal.record(ErrorJournal.Source.DEVICE, "Üz şəklinin göndərilməsi",
+                            "Cihaz xidməti konfiqurasiya edilməyib.", null, "NOT_CONFIGURED", device.getId(), employeeId, null);
                 }
             } catch (RuntimeException ex) {
-                addEmployeeSyncFailure(result, device, ex);
+                addEmployeeSyncFailure(result, device, "Üz şəklinin göndərilməsi", ex);
             }
         }
         return result;
@@ -323,9 +330,11 @@ public class DeviceEmployeeAssignmentService {
                 + (employee.getLastName() == null ? "" : employee.getLastName())).trim();
     }
 
-    private void addEmployeeSyncFailure(EmployeeSyncResult result, DeviceConfig device, RuntimeException ex) {
+    private void addEmployeeSyncFailure(EmployeeSyncResult result, DeviceConfig device, String stage, RuntimeException ex) {
         result.setFailedDevices(result.getFailedDevices() + 1);
         result.getErrors().add(deviceLabel(device) + ": " + safeMessage(ex));
+        errorJournal.failure(ErrorJournal.Source.DEVICE, stage, "Təyin edilmiş terminalda sinxron tamamlanmadı.",
+                device.getId(), result.getEmployeeId(), ex);
     }
 
     private String deviceLabel(DeviceConfig device) {

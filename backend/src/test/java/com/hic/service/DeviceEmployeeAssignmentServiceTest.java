@@ -44,6 +44,7 @@ class DeviceEmployeeAssignmentServiceTest {
     @Mock private EmployeeAreaAssignmentService employeeAreaAssignmentService;
     @Mock private IsapiEmployeeUserSyncService isapiEmployeeUserSyncService;
     @Mock private EmployeeFaceDeviceSyncService employeeFaceDeviceSyncService;
+    @Mock private ErrorJournal errorJournal;
 
     @InjectMocks
     private DeviceEmployeeAssignmentService service;
