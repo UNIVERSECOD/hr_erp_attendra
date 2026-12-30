@@ -31,6 +31,7 @@ Read `docs/CODEX_HANDOFF.md` before changing this repository. Treat the checked-
 ## Product Rules
 
 - UI language is Azerbaijani-first.
+- Every current and future Attendra edition must ship the `Xətalar` section. Before release, verify that head-office HR can open it from the menu, find a recorded error with its diagnostic context, and see only their own company’s records.
 - Do not build a separate mobile version. Keep the existing responsive web UI working.
 - Field validation stays beside the relevant field. Toasts summarize completed operations, errors, warnings, and session expiry.
 - Areas are stored through the existing branch domain and shown as `Ərazi` in the UI.
