@@ -42,3 +42,20 @@ test('a disappearing employee page falls back to the last page with its filters'
   assert.deepEqual(calls, [[2, 20, 'Pager'], [1, 20, 'Pager']])
   assert.equal(store.getState().currentPage, 1)
 })
+
+test('archive polling retains position, full headcounts and the last successful page', async () => {
+  const filters = { positionId: 17, status: 'TERMINATED', q: 'Test' }
+  let offline = false
+  const store = loadStore(async (page, size, sent) => {
+    assert.equal(sent, filters)
+    if (offline) throw new Error('offline')
+    return { data: { content: [{ id: 21 }], currentPage: 1, totalPages: 2,
+      totalElements: 21, activeCount: 0, onLeaveCount: 0 } }
+  })
+  await store.getState().fetchEmployees(1, 20, filters)
+  offline = true
+  assert.equal(await store.getState().fetchEmployees(1, 20, undefined, true), false)
+  assert.equal(store.getState().employees[0].id, 21)
+  assert.equal(store.getState().activeCount + store.getState().onLeaveCount, 0)
+  assert.equal(store.getState().error, null)
+})

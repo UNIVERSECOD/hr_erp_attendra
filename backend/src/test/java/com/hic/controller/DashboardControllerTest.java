@@ -29,6 +29,7 @@ import static org.mockito.Mockito.when;
 @ExtendWith(MockitoExtension.class)
 class DashboardControllerTest {
 
+    @Mock private com.hic.service.UserScopeService userScopeService;
     @Mock
     private EmployeeRepository employeeRepository;
     @Mock
@@ -71,16 +72,28 @@ class DashboardControllerTest {
     }
 
     @Test
+    void currentHeadcountIncludesActiveAndOnLeaveInBothSummaries() {
+        when(userScopeService.resolveBranchScope(null)).thenReturn(7L);
+        var active = com.hic.model.Employee.EmploymentStatus.ACTIVE;
+        var onLeave = com.hic.model.Employee.EmploymentStatus.ON_LEAVE;
+        when(employeeRepository.countScopedStatus(null, 7L, active)).thenReturn(21L);
+        when(employeeRepository.countScopedStatus(null, 7L, onLeave)).thenReturn(2L);
+        assertThat(dashboardController.getStats().getBody().getData().getTotalEmployees()).isEqualTo(23);
+        assertThat(dashboardController.getSummary().getBody().getData().get("totalEmployees")).isEqualTo(23L);
+    }
+
+    @Test
     void getStats_countsDistinctEmployeesWithEntryToday() {
+        when(userScopeService.resolveBranchScope(null)).thenReturn(null);
         LocalDateTime todayStart = AppTimeZone.today().atStartOfDay();
         LocalDateTime tomorrowStart = todayStart.plusDays(1);
-        when(attendanceLogRepository.countDistinctEmployeesCheckedIn(todayStart, tomorrowStart))
+        when(attendanceLogRepository.countDistinctEmployeesCheckedIn(null, null, todayStart, tomorrowStart))
                 .thenReturn(3L);
 
         ResponseEntity<ApiResponse<DashboardStatsDTO>> response = dashboardController.getStats();
 
         assertThat(response.getBody().getData().getTodayAttendance()).isEqualTo(3L);
-        verify(attendanceLogRepository).countDistinctEmployeesCheckedIn(todayStart, tomorrowStart);
+        verify(attendanceLogRepository).countDistinctEmployeesCheckedIn(null, null, todayStart, tomorrowStart);
     }
 
     @Test

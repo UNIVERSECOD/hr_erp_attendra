@@ -4,14 +4,20 @@ import { ApiResponse, Employee, EmployeeDeviceSyncResult, EmployeeSearchResult, 
 export interface EmployeeListFilters {
   q?: string
   departmentId?: number
+  positionId?: number
   status?: Employee['employmentStatus']
   shiftType?: string
   branchId?: number
 }
 
+export interface EmployeeDirectoryPage extends PaginatedResponse<Employee> {
+  activeCount: number
+  onLeaveCount: number
+}
+
 export const employeeApi = {
   getAll: (page = 0, size = 20, filters: EmployeeListFilters = {}) =>
-    client.get<PaginatedResponse<Employee>>('/employees', { params: { page, size, ...filters } }),
+    client.get<EmployeeDirectoryPage>('/employees', { params: { page, size, ...filters } }),
   getById: (id: number) => client.get<{ data: Employee }>(`/employees/${id}`),
   create: (data: Partial<Employee>) => client.post<{ data: Employee }>('/employees', data),
   update: (id: number, data: Partial<Employee>) => client.put<{ data: Employee }>(`/employees/${id}`, data),

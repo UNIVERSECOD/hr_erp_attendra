@@ -1,16 +1,18 @@
 import { create } from 'zustand'
-import { Employee, EmployeeTerminationResult, PaginatedResponse } from '../types'
+import { Employee, EmployeeTerminationResult } from '../types'
 import { employeeApi, EmployeeListFilters } from '../api/employeeApi.ts'
 
 interface EmployeeState {
   employees: Employee[]
+  activeCount: number
+  onLeaveCount: number
   totalElements: number
   totalPages: number
   currentPage: number
   loading: boolean
   error: string | null
   filters: EmployeeListFilters
-  fetchEmployees: (page?: number, size?: number, filters?: EmployeeListFilters) => Promise<boolean>
+  fetchEmployees: (page?: number, size?: number, filters?: EmployeeListFilters, quiet?: boolean) => Promise<boolean>
   createEmployee: (data: Partial<Employee>) => Promise<void>
   updateEmployee: (id: number, data: Partial<Employee>) => Promise<void>
   terminateEmployee: (id: number) => Promise<EmployeeTerminationResult>
@@ -20,23 +22,29 @@ let employeeListRequestId = 0
 
 export const useEmployeeStore = create<EmployeeState>((set, get) => ({
   employees: [],
+  activeCount: 0,
+  onLeaveCount: 0,
   totalElements: 0,
   totalPages: 0,
   currentPage: 0,
   loading: false,
   error: null,
   filters: {},
-  fetchEmployees: async (page = 0, size = 20, filters = get().filters) => {
+  fetchEmployees: async (page = 0, size = 20, filters = get().filters, quiet = false) => {
+    if (quiet && get().loading) return false
     const requestId = ++employeeListRequestId
-    set({ loading: true, error: null, filters })
+    if (!quiet) set({ loading: true, error: null, filters })
     try {
       const res = await employeeApi.getAll(page, size, filters)
       if (requestId !== employeeListRequestId) return false
-      const data: PaginatedResponse<Employee> = res.data
+      const data = res.data
       const lastPage = Math.max(0, data.totalPages - 1)
-      if (page > lastPage) return get().fetchEmployees(lastPage, size, filters)
+      if (page > lastPage) return get().fetchEmployees(lastPage, size, filters, quiet)
       set({
         employees: data.content,
+        activeCount: data.activeCount,
+        onLeaveCount: data.onLeaveCount,
+        error: null,
         totalElements: data.totalElements,
         totalPages: data.totalPages,
         currentPage: data.currentPage,
@@ -46,7 +54,7 @@ export const useEmployeeStore = create<EmployeeState>((set, get) => ({
       return true
     } catch (e: unknown) {
       if (requestId !== employeeListRequestId) return false
-      set({ error: (e as Error).message, loading: false })
+      if (!quiet) set({ error: (e as Error).message, loading: false })
       return false
     }
   },

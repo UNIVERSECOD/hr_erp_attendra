@@ -38,7 +38,7 @@ public class DepartmentService {
         return departments.stream()
                 .filter(d -> effectiveBranchId == null || Boolean.TRUE.equals(d.getAllAreas())
                         || effectiveBranchId.equals(d.getBranchId()))
-                .map(this::toDTO).collect(Collectors.toList());
+                .map(dept -> toDTO(dept, effectiveBranchId)).collect(Collectors.toList());
     }
 
     public List<DepartmentDTO> getByBranch(Long branchId) {
@@ -105,6 +105,10 @@ public class DepartmentService {
     }
 
     private DepartmentDTO toDTO(Department dept) {
+        return toDTO(dept, userScopeService.resolveBranchScope(null));
+    }
+
+    private DepartmentDTO toDTO(Department dept, Long branchId) {
         DepartmentDTO dto = new DepartmentDTO();
         dto.setId(dept.getId());
         dto.setDepartmentName(dept.getDepartmentName());
@@ -125,7 +129,7 @@ public class DepartmentService {
         }
 
         // Count employees in this department
-        dto.setEmployeeCount(employeeRepository.countByDepartmentId(dept.getId()));
+        dto.setEmployeeCount(employeeRepository.countCurrentStaff(dept.getTenantId(), dept.getId(), null, branchId));
 
         return dto;
     }

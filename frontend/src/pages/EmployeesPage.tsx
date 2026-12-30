@@ -121,7 +121,7 @@ function getAvatarColor(name: string) {
 }
 
 export default function EmployeesPage() {
-  const { employees, loading, error, fetchEmployees, terminateEmployee, totalPages, currentPage, totalElements } = useEmployeeStore()
+  const { employees, activeCount, onLeaveCount, loading, error, fetchEmployees, terminateEmployee, totalPages, currentPage, totalElements } = useEmployeeStore()
   const { branches, fetchBranches } = useBranchStore()
   const canManageVehicles = useAuthStore(state => state.user?.userType === 'HEAD_OFFICE_HR')
   const [search, setSearch] = useState('')
@@ -131,7 +131,8 @@ export default function EmployeesPage() {
   const [timetables, setTimetables] = useState<Timetable[]>([])
   const [employeeDoors, setEmployeeDoors] = useState<string[]>([])
   const [filterDept, setFilterDept] = useState<string>('')
-  const [filterStatus, setFilterStatus] = useState<string>('')
+  const [filterPosition, setFilterPosition] = useState('')
+  const [filterStatus, setFilterStatus] = useState<Employee['employmentStatus'] | ''>('')
   const [filterShift, setFilterShift] = useState<string>('')
   const [filterBranch, setFilterBranch] = useState<string>('')
   const [showWizard, setShowWizard] = useState(false)
@@ -147,9 +148,6 @@ export default function EmployeesPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [deletingEmployee, setDeletingEmployee] = useState(false)
   const [employeeView, setEmployeeView] = useState<'active' | 'terminated'>('active')
-  const [terminatedEmployees, setTerminatedEmployees] = useState<Employee[]>([])
-  const [terminatedLoading, setTerminatedLoading] = useState(false)
-  const [terminatedError, setTerminatedError] = useState<string | null>(null)
   const [retryingTerminationId, setRetryingTerminationId] = useState<number | null>(null)
   const [uploadingFaceEmployeeId, setUploadingFaceEmployeeId] = useState<number | null>(null)
   const [uploadFaceError, setUploadFaceError] = useState<string | null>(null)
@@ -173,16 +171,18 @@ export default function EmployeesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const directoryFilters = useMemo(() => ({
+    q: debouncedSearch.trim() || undefined,
+    departmentId: filterDept ? Number(filterDept) : undefined,
+    positionId: filterPosition ? Number(filterPosition) : undefined,
+    status: employeeView === 'terminated' ? 'TERMINATED' as const : filterStatus || undefined,
+    shiftType: filterShift || undefined,
+    branchId: filterBranch ? Number(filterBranch) : undefined,
+  }), [debouncedSearch, employeeView, filterBranch, filterDept, filterPosition, filterShift, filterStatus])
+
   useEffect(() => {
-    if (employeeView !== 'active') return
-    void fetchEmployees(0, 20, {
-      q: debouncedSearch.trim() || undefined,
-      departmentId: filterDept ? Number(filterDept) : undefined,
-      status: filterStatus ? filterStatus as Employee['employmentStatus'] : undefined,
-      shiftType: filterShift || undefined,
-      branchId: filterBranch ? Number(filterBranch) : undefined,
-    })
-  }, [debouncedSearch, employeeView, fetchEmployees, filterBranch, filterDept, filterShift, filterStatus])
+    void fetchEmployees(0, 20, directoryFilters)
+  }, [directoryFilters, fetchEmployees])
 
   useEffect(() => () => {
     if (wizardImageObjectUrlRef.current) {
@@ -204,36 +204,16 @@ export default function EmployeesPage() {
     return 'Deaktiv'
   }
 
-  const loadTerminatedEmployees = async () => {
-    setTerminatedLoading(true)
-    setTerminatedError(null)
-    try {
-      const response = await employeeApi.getByStatus('TERMINATED')
-      setTerminatedEmployees(response.data.data ?? [])
-    } catch (requestError: unknown) {
-      const message = getApiErrorMessage(requestError, 'İşdən çıxarılan əməkdaşları yükləmək alınmadı')
-      setTerminatedError(message)
-      toast.error('Siyahı yüklənmədi', message)
-    } finally {
-      setTerminatedLoading(false)
-    }
-  }
-
   const stepTitles = ['Ümumi məlumat', 'İş məlumatları', 'Şəkil']
 
   useEffect(() => {
     if (employeeView !== 'terminated') return
-    let cancelled = false
-    const interval = window.setInterval(async () => {
-      try {
-        const response = await employeeApi.getByStatus('TERMINATED')
-        if (!cancelled) setTerminatedEmployees(response.data.data ?? [])
-      } catch {
-        // Preserve the last known status; manual refresh reports connection errors.
-      }
+    const interval = window.setInterval(() => {
+      const state = useEmployeeStore.getState()
+      if (state.filters === directoryFilters) void state.fetchEmployees(state.currentPage, 20, directoryFilters, true)
     }, 15000)
-    return () => { cancelled = true; window.clearInterval(interval) }
-  }, [employeeView])
+    return () => window.clearInterval(interval)
+  }, [employeeView, directoryFilters])
 
   const employeeIdPreview = useMemo(() => {
     if (editingEmployee?.employeeId) return editingEmployee.employeeId
@@ -728,7 +708,7 @@ export default function EmployeesPage() {
       } else {
         toast.success('Cihazlardan silinmə tamamlandı', `${result.removedDevices} cihaz yoxlanıldı.`)
       }
-      await loadTerminatedEmployees()
+      await fetchEmployees(currentPage, 20)
     } catch (requestError: unknown) {
       toast.error(
         'Cihazlardan silinmə təkrarlanmadı',
@@ -736,16 +716,6 @@ export default function EmployeesPage() {
       )
     } finally {
       setRetryingTerminationId(null)
-    }
-  }
-
-  const handleSearch = () => {
-    if (!search.trim()) {
-      if (employeeView === 'terminated') {
-        void loadTerminatedEmployees()
-      } else {
-        void fetchEmployees(0, 20)
-      }
     }
   }
 
@@ -814,28 +784,6 @@ export default function EmployeesPage() {
     setWizardImageRemovalRequested(Boolean(editingEmployee?.faceImageUrl))
   }
 
-  const visibleEmployees = employeeView === 'terminated' ? terminatedEmployees : employees
-  const viewLoading = employeeView === 'terminated' ? terminatedLoading : loading
-  const viewError = employeeView === 'terminated' ? terminatedError : error
-
-  const filtered = employeeView === 'active' ? employees : visibleEmployees.filter((e: Employee) => {
-    const matchSearch = !search || `${e.firstName} ${e.lastName}`.toLowerCase().includes(search.toLowerCase()) || e.employeeId.toLowerCase().includes(search.toLowerCase())
-    const matchDept = !filterDept || String(e.departmentId) === filterDept
-    const matchStatus = !filterStatus || e.employmentStatus === filterStatus
-    const matchShift = !filterShift || e.shiftType === filterShift || (
-      filterShift === 'STANDARD' && ['MORNING', 'NIGHT', 'STANDARD'].includes((e.shiftType ?? '').toUpperCase())
-    ) || (
-      filterShift === 'FLEXIBLE' && ['FLEXIBLE', 'FIRST_ENTRY', 'SERBEST', 'FREE_SHIFT', 'FREE'].includes((e.shiftType ?? '').toUpperCase())
-    )
-    const matchBranch = !filterBranch || (e.areaIds?.length
-      ? e.areaIds.some((areaId) => String(areaId) === filterBranch)
-      : String(e.branchId) === filterBranch)
-    return matchSearch && matchDept && matchStatus && matchShift && matchBranch
-  })
-
-  const activeCount = employees.filter((e) => e.employmentStatus === 'ACTIVE').length
-  const onLeaveCount = employees.filter((e) => e.employmentStatus === 'ON_LEAVE').length
-
   return (
     <Layout>
       <div className="p-4 sm:p-8" style={{ background: '#f8fafc', minHeight: '100vh' }}>
@@ -847,10 +795,10 @@ export default function EmployeesPage() {
             </h1>
             <p className="text-sm text-gray-500 mt-1">
               {employeeView === 'terminated' ? (
-                <><span className="font-medium text-red-600">{terminatedEmployees.length}</span> işdən çıxarılıb</>
+                <><span className="font-medium text-red-600">{totalElements}</span> işdən çıxarılıb</>
               ) : (
                 <>
-                  <span className="font-medium text-gray-700">{totalElements ?? employees.length}</span> ümumi ·&nbsp;
+                  <span className="font-medium text-gray-700">{activeCount + onLeaveCount}</span> cari əməkdaş ·&nbsp;
                   <span className="text-green-600 font-medium">{activeCount} aktiv</span> ·&nbsp;
                   <span className="text-yellow-600 font-medium">{onLeaveCount} məzuniyyətdə</span>
                 </>
@@ -867,9 +815,7 @@ export default function EmployeesPage() {
               />
             )}
             <button
-              onClick={() => employeeView === 'terminated'
-                ? loadTerminatedEmployees()
-                : fetchEmployees(currentPage, 20)}
+              onClick={() => fetchEmployees(currentPage, 20)}
               className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-600 bg-white border border-gray-200 rounded-lg hover:bg-gray-50"
             >
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -908,7 +854,6 @@ export default function EmployeesPage() {
             onClick={() => {
               setEmployeeView('terminated')
               setFilterStatus('')
-              void loadTerminatedEmployees()
             }}
             className={`rounded-lg px-4 py-2 text-sm font-medium ${employeeView === 'terminated' ? 'bg-red-600 text-white' : 'text-gray-600 hover:bg-gray-50'}`}
           >
@@ -924,17 +869,14 @@ export default function EmployeesPage() {
             </svg>
             <input
               type="text"
-              placeholder="Əməkdaş axtar..."
+              aria-label="Bütün sahələr üzrə axtarış"
+              placeholder="Bütün sahələr üzrə axtar..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
               className="flex-1 outline-none text-sm text-gray-700 placeholder-gray-400"
             />
             {search && (
-              <button onClick={() => {
-                setSearch('')
-                if (employeeView === 'active') void fetchEmployees(0, 20)
-              }} className="text-gray-400 hover:text-gray-600">
+              <button aria-label="Axtarışı təmizlə" onClick={() => setSearch('')} className="text-gray-400 hover:text-gray-600">
                 <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -942,13 +884,23 @@ export default function EmployeesPage() {
             )}
           </div>
 
-          <select value={filterDept} onChange={e => setFilterDept(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-600 focus:outline-none focus:ring-1 focus:ring-purple-400">
+          <select aria-label="Departament" value={filterDept} onChange={e => {
+            setFilterDept(e.target.value)
+            setFilterPosition('')
+          }} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-600 focus:outline-none focus:ring-1 focus:ring-purple-400">
             <option value="">Bütün departamentlər</option>
             {departments.map(d => <option key={d.id} value={String(d.id)}>{d.departmentName}</option>)}
           </select>
 
+          <select aria-label="Vəzifə" value={filterPosition} onChange={e => setFilterPosition(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-600 focus:outline-none focus:ring-1 focus:ring-purple-400">
+            <option value="">Bütün vəzifələr</option>
+            {positions.filter(p => !filterDept || String(p.departmentId) === filterDept).map(p => (
+              <option key={p.id} value={p.id}>{p.positionName}</option>
+            ))}
+          </select>
+
           {employeeView === 'active' && (
-            <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-600 focus:outline-none focus:ring-1 focus:ring-purple-400">
+            <select value={filterStatus} onChange={e => setFilterStatus(e.target.value as Employee['employmentStatus'] | '')} className="border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-600 focus:outline-none focus:ring-1 focus:ring-purple-400">
               <option value="">Bütün statuslar</option>
               <option value="ACTIVE">Aktiv</option>
               <option value="INACTIVE">Deaktiv</option>
@@ -973,16 +925,16 @@ export default function EmployeesPage() {
         {uploadFaceError && (
           <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg mb-4 text-sm">{uploadFaceError}</div>
         )}
-        {viewLoading ? (
+        {loading ? (
           <div className="bg-white rounded-xl shadow-sm p-12 text-center text-gray-400">
             <div className="w-8 h-8 border-2 border-purple-300 border-t-purple-600 rounded-full animate-spin mx-auto mb-3"></div>
             Yüklənir...
           </div>
-        ) : viewError ? (
-          <div className="bg-white rounded-xl shadow-sm p-8 text-center text-red-500">{viewError}</div>
-        ) : filtered.length === 0 ? (
+        ) : error ? (
+          <div className="bg-white rounded-xl shadow-sm p-8 text-center text-red-500">{error}</div>
+        ) : employees.length === 0 ? (
           <div className="bg-white rounded-xl shadow-sm p-12 text-center text-gray-400">
-            {search
+            {search || filterDept || filterPosition || filterShift || filterBranch || filterStatus
               ? 'Axtarışa uyğun əməkdaş tapılmadı.'
               : employeeView === 'terminated'
               ? 'İşdən çıxarılan əməkdaş yoxdur.'
@@ -1006,7 +958,7 @@ export default function EmployeesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {filtered.map((emp: Employee) => {
+                {employees.map((emp: Employee) => {
                   const name = `${emp.firstName} ${emp.lastName}`
                   const initials = `${emp.firstName.charAt(0)}${emp.lastName.charAt(0)}`.toUpperCase()
                   const avatarColor = getAvatarColor(name)
@@ -1128,7 +1080,7 @@ export default function EmployeesPage() {
         )}
 
         {/* Pagination */}
-        {employeeView === 'active' && totalPages > 1 && (
+        {totalPages > 1 && (
           <div className="mt-4 overflow-hidden rounded-xl bg-white shadow-sm">
             <PaginationBar
               page={currentPage}

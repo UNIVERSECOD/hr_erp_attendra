@@ -30,10 +30,11 @@ public class EmployeeController {
             @RequestParam(required = false) Long branchId,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Long departmentId,
+            @RequestParam(required = false) Long positionId,
             @RequestParam(required = false) EmploymentStatus status,
             @RequestParam(required = false) String shiftType) {
         return ResponseEntity.ok(employeeService.getAll(
-                page, size, sortBy, branchId, q, departmentId, status, shiftType));
+                page, size, sortBy, branchId, q, departmentId, positionId, status, shiftType));
     }
 
     @GetMapping("/{id}")

@@ -21,13 +21,15 @@ public class PositionService {
     private final PositionRepository positionRepository;
     private final DepartmentRepository departmentRepository;
     private final EmployeeRepository employeeRepository;
+    private final UserScopeService userScopeService;
 
     public List<PositionDTO> getAll() {
         Long tenantId = TenantContext.getTenantId();
         List<Position> positions = tenantId != null
                 ? positionRepository.findByTenantId(tenantId)
                 : positionRepository.findAll();
-        return positions.stream().map(this::toDTO).collect(Collectors.toList());
+        Long branchId = userScopeService.resolveBranchScope(null);
+        return positions.stream().map(position -> toDTO(position, branchId)).collect(Collectors.toList());
     }
 
     public List<PositionDTO> getByDepartment(Long departmentId) {
@@ -35,7 +37,8 @@ public class PositionService {
         List<Position> positions = tenantId != null
                 ? positionRepository.findByTenantIdAndDepartmentId(tenantId, departmentId)
                 : positionRepository.findByDepartmentId(departmentId);
-        return positions.stream().map(this::toDTO).collect(Collectors.toList());
+        Long branchId = userScopeService.resolveBranchScope(null);
+        return positions.stream().map(position -> toDTO(position, branchId)).collect(Collectors.toList());
     }
 
     public PositionDTO getById(Long id) {
@@ -88,6 +91,10 @@ public class PositionService {
     }
 
     private PositionDTO toDTO(Position position) {
+        return toDTO(position, userScopeService.resolveBranchScope(null));
+    }
+
+    private PositionDTO toDTO(Position position, Long branchId) {
         PositionDTO dto = new PositionDTO();
         dto.setId(position.getId());
         dto.setPositionName(position.getPositionName());
@@ -100,7 +107,7 @@ public class PositionService {
                     .ifPresent(d -> dto.setDepartmentName(d.getDepartmentName()));
         }
 
-        dto.setEmployeeCount(employeeRepository.countByPositionId(position.getId()));
+        dto.setEmployeeCount(employeeRepository.countCurrentStaff(TenantContext.getTenantId(), null, position.getId(), branchId));
 
         return dto;
     }
