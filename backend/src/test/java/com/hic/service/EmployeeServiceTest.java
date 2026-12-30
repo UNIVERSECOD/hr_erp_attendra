@@ -75,6 +75,7 @@ class EmployeeServiceTest {
 
     @Mock
     private IsapiEmployeeUserSyncService isapiEmployeeUserSyncService;
+    @Mock private ErrorJournal errorJournal;
 
     @Mock
     private EmployeeDeviceRemovalService employeeDeviceRemovalService;

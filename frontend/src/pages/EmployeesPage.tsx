@@ -16,7 +16,7 @@ import { deviceUserApi } from '../api/deviceUserApi.ts'
 import { timetableApi } from '../api/timetableApi.ts'
 import { getApiErrorMessage } from '../utils/apiError.ts'
 import { todayInAppTimeZone } from '../utils/dateTime.ts'
-import { validateFaceImageSize } from '../utils/faceImage.ts'
+import { faceSyncWarning, terminalEmployeeMatches, validateFaceImageSize } from '../utils/faceImage.ts'
 import { toast } from '../store/toastStore.ts'
 import { useDebounce } from '../hooks/useSearch.ts'
 
@@ -114,18 +114,7 @@ function getAvatarColor(name: string) {
   return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length]
 }
 
-/** Match ISAPI device user by Hikvision person ID (deviceEmployeeNo), not prefixed HR code. */
-function matchesDevicePerson(deviceEmployeeNo: string | undefined, employeeId: string | undefined, candidateNo: unknown): boolean {
-  const no = String(candidateNo || '').trim()
-  if (!no) return false
-  const deviceNo = (deviceEmployeeNo || '').trim()
-  if (deviceNo && no === deviceNo) return true
-  const hrId = (employeeId || '').trim()
-  return !!hrId && no === hrId
-}
-
 export default function EmployeesPage() {
-  const defaultDeviceId = Number(import.meta.env.VITE_DEFAULT_DEVICE_ID || 1)
   const { employees, loading, error, fetchEmployees, terminateEmployee, totalPages, currentPage, totalElements } = useEmployeeStore()
   const { branches, fetchBranches } = useBranchStore()
   const [search, setSearch] = useState('')
@@ -388,7 +377,7 @@ export default function EmployeesPage() {
               const usersRes = await deviceUserApi.getAll(isapiDeviceId)
               const users = Array.isArray(usersRes.data) ? usersRes.data : (usersRes.data as any)?.data ?? []
               const deviceUser = users.find((u: any) =>
-                matchesDevicePerson(details.deviceEmployeeNo, details.employeeId, u.employeeNo)
+                terminalEmployeeMatches(details.deviceEmployeeNo, details.employeeId, u.employeeNo)
               )
               if (deviceUser) {
                 const syncRes = await deviceUserApi.syncFaceFromDevice(isapiDeviceId, deviceUser.id, details.id)
@@ -473,39 +462,14 @@ export default function EmployeesPage() {
     setCurrentStep((step) => Math.min(step + 1, stepTitles.length))
   }
 
-  const resolveIsapiDeviceIds = async (employee: Employee): Promise<number[]> => {
-    const assignedDeviceIds = employee.deviceIds && employee.deviceIds.length > 0
-      ? employee.deviceIds
-      : [defaultDeviceId]
-
-    try {
-      const devicesRes = await deviceApi.getAll()
-      const devices = devicesRes.data?.data ?? (Array.isArray(devicesRes.data) ? devicesRes.data : [])
-      const bridgeIdByBackendId = new Map<number, string>()
-      for (const device of devices) {
-        if (device.id != null && device.deviceId != null) {
-          bridgeIdByBackendId.set(device.id, device.deviceId)
-        }
-      }
-      return [...new Set(assignedDeviceIds
-        .map((id) => Number(bridgeIdByBackendId.get(Number(id)) ?? id))
-        .filter((id) => Number.isFinite(id) && id > 0))]
-    } catch (error) {
-      console.info('[resolveIsapiDeviceIds] device list unavailable, using assigned IDs', error)
-      return [...new Set(assignedDeviceIds.map(Number).filter((id) => Number.isFinite(id) && id > 0))]
-    }
-  }
-
   /**
    * Same captured photo is used for:
    * 1) employee profile photo (always persisted)
    * 2) Hikvision / face detection (best-effort per assigned device)
    */
-  const uploadFaceForEmployee = async (employee: Employee, file: File | null): Promise<string[]> => {
-    if (!file) return []
-
+  const uploadFaceForEmployee = async (employee: Employee, file: File) => {
     const response = await employeeApi.uploadFaceImage(employee.id, file)
-    return response.data?.data?.errors ?? []
+    return faceSyncWarning(response.data.data)
   }
 
   const deleteFaceForEmployee = async (employee: Employee): Promise<string[]> => {
@@ -513,15 +477,31 @@ export default function EmployeesPage() {
     await employeeApi.deleteFaceImage(employee.id)
 
     const errors: string[] = []
-    const isapiDeviceIds = await resolveIsapiDeviceIds(employee)
+    const assignedIds = employee.deviceIds ?? []
+    if (!assignedIds.length) return errors
+    const isapiDeviceIds = new Set<number>()
+    try {
+      const { data } = await deviceApi.getAll()
+      const devices = data?.data ?? (Array.isArray(data) ? data : [])
+      for (const configId of new Set(assignedIds)) {
+        const bridgeId = Number(devices.find(device => device.id === configId)?.deviceId)
+        if (Number.isSafeInteger(bridgeId) && bridgeId > 0) isapiDeviceIds.add(bridgeId)
+        else errors.push(`Cihaz ${configId}: terminal bağlantısı tapılmadı.`)
+      }
+    } catch {
+      return ['Təyin edilmiş terminalların siyahısı oxunmadı.']
+    }
     for (const isapiDeviceId of isapiDeviceIds) {
       try {
         const usersRes = await deviceUserApi.getAll(isapiDeviceId)
         const users = Array.isArray(usersRes.data) ? usersRes.data : []
         const deviceUser = users.find((user) =>
-          matchesDevicePerson(employee.deviceEmployeeNo, employee.employeeId, user.employeeNo)
+          terminalEmployeeMatches(employee.deviceEmployeeNo, employee.employeeId, user.employeeNo)
         )
-        if (!deviceUser) continue
+        if (!deviceUser) {
+          errors.push(`Cihaz ${isapiDeviceId}: əməkdaşın terminal qeydi təsdiqlənmədi.`)
+          continue
+        }
 
         try {
           await deviceUserApi.deleteFace(isapiDeviceId, deviceUser.id)
@@ -604,7 +584,7 @@ export default function EmployeesPage() {
           const faceErrors = await deleteFaceForEmployee(savedEmployee)
           if (faceErrors.length > 0) {
             console.info('[handleSave] Hikvision face delete warnings:', faceErrors)
-            toast.warning('Şəkil profildən silindi', 'Bəzi cihazlardan silmək mümkün olmadı.')
+            toast.warning('Şəkil profildən silindi', faceErrors.join(' | '))
           }
         } catch (e) {
           const message = getApiErrorMessage(e, 'Profil şəkli silinmədi')
@@ -615,18 +595,11 @@ export default function EmployeesPage() {
         }
       }
 
+      let photoWarning: string | null = null
       if (savedEmployee && wizardImageFile) {
         try {
-          const faceErrors = await uploadFaceForEmployee(savedEmployee, wizardImageFile)
-          if (faceErrors.length > 0) {
-            if (!editingEmployee) {
-              setEditingEmployee(savedEmployee)
-            }
-            const message = `Şəkil profilə saxlanıldı, amma cihaz sinxronu tamamlanmadı: ${faceErrors.join(' | ')}`
-            setFormError(message)
-            toast.warning('Əməkdaş saxlanıldı', message)
-            return
-          }
+          photoWarning = await uploadFaceForEmployee(savedEmployee, wizardImageFile)
+          setWizardImageFile(null)
         } catch (e) {
           const message = getApiErrorMessage(e, 'Profil şəkli yadda saxlanılmadı')
           setFormError(message)
@@ -648,12 +621,13 @@ export default function EmployeesPage() {
         return
       }
       closeWizard()
-      toast.success(
-        editingEmployee ? 'Əməkdaş yeniləndi' : 'Əməkdaş əlavə edildi',
-        wizardImageFile
-          ? 'Profil şəkli saxlanıldı. Cihaza göndərilərkən avtomatik uyğunlaşdırılır.'
-          : undefined,
-      )
+      if (photoWarning) {
+        setUploadFaceError(photoWarning)
+        toast.warning('Əməkdaş və profil şəkli saxlanıldı', photoWarning)
+      } else {
+        setUploadFaceError(null)
+        toast.success(editingEmployee ? 'Əməkdaş yeniləndi' : 'Əməkdaş əlavə edildi')
+      }
       if (showProfileModal && selectedEmployee?.id === savedEmployee?.id) {
         openProfile(savedEmployee)
       }
@@ -755,11 +729,10 @@ export default function EmployeesPage() {
     }
     setUploadingFaceEmployeeId(employee.id)
     try {
-      const faceErrors = await uploadFaceForEmployee(employee, file)
-      if (faceErrors.length > 0) {
-        const message = `Şəkil profilə saxlanıldı, amma cihaz sinxronu tamamlanmadı: ${faceErrors.join(' | ')}`
-        setUploadFaceError(message)
-        toast.warning('Şəkil saxlanıldı', message)
+      const warning = await uploadFaceForEmployee(employee, file)
+      if (warning) {
+        setUploadFaceError(warning)
+        toast.warning('Şəkil profildə saxlanıldı', warning)
       } else {
         toast.success(
           'Şəkil yeniləndi',
@@ -1487,6 +1460,7 @@ export default function EmployeesPage() {
 
       {showProfileModal && selectedEmployee && (
         <EmployeeDetailModal
+          key={selectedEmployee.id}
           employee={selectedEmployee}
           profileImageSrc={profileImageSrc}
           loading={profileLoading}

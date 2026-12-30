@@ -18,15 +18,25 @@ import java.util.*;
 @Service
 public class BackupOperationService {
     public static final long MAX_UPLOAD = 4L * 1024 * 1024 * 1024;
+    private static final Set<String> WORKER_FAILURES = Set.of(
+            "Bərpa alınmadı. Əvvəlki vəziyyət avtomatik geri qaytarıldı",
+            "Bərpa və avtomatik geri qaytarma tamamlanmadı. Cari backup və əvvəlki bazalar saxlanılıb; administrator müdaxiləsi lazımdır",
+            "Yarımçıq bərpa aşkarlandı; əvvəlki vəziyyət geri qaytarıldı",
+            "Yarımçıq bərpa var. Yeni əməliyyatdan əvvəl administrator yoxlaması lazımdır",
+            "Yarımçıq backup əməliyyatından sonra tətbiq yenidən başladıldı; backupu yenidən yaradın",
+            "Yarımçıq əməliyyat aşkarlandı; faylı yenidən göndərin",
+            "Backup əməliyyatı tamamlanmadı. Cari bazalar və ehtiyat nüsxələr saxlanılır. Administrator yoxlaması lazımdır");
     private final Path root;
     private final ObjectMapper json;
     private final TenantRepository tenants;
+    private final ErrorJournal errorJournal;
 
     public BackupOperationService(@Value("${app.runtime-dir:runtime}") String runtime,
-                                  ObjectMapper json, TenantRepository tenants) {
+                                  ObjectMapper json, TenantRepository tenants, ErrorJournal errorJournal) {
         this.root = Path.of(runtime).toAbsolutePath().normalize().resolve("backup-operations");
         this.json = json;
         this.tenants = tenants;
+        this.errorJournal = errorJournal;
     }
 
     public record Operation(String id, String state, String message, JsonNode preview, String progressToken) {}
@@ -68,7 +78,13 @@ public class BackupOperationService {
 
     public Operation read(String id) {
         requireOwner(id);
-        return status(id, null);
+        Operation operation = status(id, null);
+        if ("ERROR".equals(operation.state())) {
+            String message = WORKER_FAILURES.contains(operation.message()) ? operation.message() : "Windows xidməti əməliyyatı tamamlaya bilmədi.";
+            errorJournal.record(ErrorJournal.Source.BACKUP, "Backup və ya bərpa", message,
+                    null, "WORKER_ERROR", null, null, id);
+        }
+        return operation;
     }
 
     public synchronized Operation restore(String id, boolean confirmed) {
@@ -143,7 +159,11 @@ public class BackupOperationService {
             if (Files.getLastModifiedTime(root.resolve("heartbeat.json")).toInstant().isBefore(Instant.now().minusSeconds(90))) {
                 throw new IllegalArgumentException();
             }
-        } catch (Exception ex) { throw new BadRequestException("Backup xidməti cavab vermir. Attendra Docker ilə işləyirsə, serverdə Attendra qovluğundakı Backup.cmd faylını açın və sonra yenidən cəhd edin. Windows Setup quraşdırmasında backup xidmətini administrator yoxlamalıdır."); }
+        } catch (Exception ex) {
+            errorJournal.record(ErrorJournal.Source.BACKUP, "Windows backup xidmətinin yoxlanması",
+                    "Backup xidməti cavab vermir.", null, "WORKER_OFFLINE", null, null, null);
+            throw new BadRequestException("Backup xidməti cavab vermir. Attendra Docker ilə işləyirsə, serverdə Attendra qovluğundakı Backup.cmd faylını açın və sonra yenidən cəhd edin. Windows Setup quraşdırmasında backup xidmətini administrator yoxlamalıdır.");
+        }
     }
 
     private Path folder(String id) {

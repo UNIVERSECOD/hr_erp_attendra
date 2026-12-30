@@ -86,14 +86,14 @@ public class IsapiEmployeeUserSyncService {
 
         if (!assignedDeviceIds.isEmpty()) {
             if (!StringUtils.hasText(isapiBaseUrl)) {
-                log.warn("Skipping device-scoped sync for employee {} because isapi.base-url is not configured", employee.getEmployeeId());
-                return;
+                throw new DeviceSyncException("Cihaz xidməti konfiqurasiya edilməyib.");
             }
             List<String> failures = new ArrayList<>();
             for (Long deviceId : assignedDeviceIds) {
                 try {
                     syncEmployeeViaIsapiService(employee, deviceId);
                 } catch (RuntimeException ex) {
+                    if (assignedDeviceIds.size() == 1) throw ex;
                     failures.add(deviceId + ": " + ex.getMessage());
                 }
             }
@@ -237,10 +237,18 @@ public class IsapiEmployeeUserSyncService {
             log.info("Employee {} synced via isapi service endpoint {} (deviceConfigId={}, mode=CREATE)",
                     employee.getEmployeeId(), baseUrl, deviceId);
         } catch (HttpStatusCodeException ex) {
-            throw buildUpstreamApiException(baseUrl, ex.getStatusCode(), ex.getResponseBodyAsString());
+            String message = "Əməkdaş cihazla sinxronlaşdırılmadı (HTTP " + ex.getStatusCode().value() + ").";
+            try {
+                var detail = ex.getResponseBodyAs(com.fasterxml.jackson.databind.JsonNode.class);
+                if (detail != null && StringUtils.hasText(detail.path("message").asText())) {
+                    message = detail.path("message").asText();
+                }
+            } catch (RuntimeException ignored) {
+                // Older bridges and proxies may return an empty body or HTML.
+            }
+            throw new DeviceSyncException(message, ex);
         } catch (ResourceAccessException ex) {
-            log.error("ISAPI service sync is unavailable for employee {} via {}", employee.getEmployeeId(), baseUrl, ex);
-            throw new DeviceSyncException("ISAPI service sync is unavailable for " + baseUrl, ex);
+            throw new DeviceSyncException("Cihaz xidməti ilə əlaqə qurulmadı.", ex);
         }
     }
 

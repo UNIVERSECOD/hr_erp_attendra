@@ -13,6 +13,11 @@ import java.util.Map;
 @RestControllerAdvice
 public class FaceImageExceptionHandler {
 
+    @ExceptionHandler(DeviceEnrollmentException.class)
+    public ResponseEntity<Map<String, String>> handleDeviceEnrollment(DeviceEnrollmentException exception) {
+        return ResponseEntity.status(exception.getStatusCode()).body(Map.of("message", exception.getReason()));
+    }
+
     @ExceptionHandler(FaceImageValidationException.class)
     public ResponseEntity<Map<String, Object>> handleFaceImageValidation(
             FaceImageValidationException exception,

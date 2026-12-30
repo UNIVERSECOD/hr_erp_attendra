@@ -45,6 +45,7 @@ public class DeviceEmployeeAssignmentService {
     private final EmployeeAreaAssignmentService employeeAreaAssignmentService;
     private final IsapiEmployeeUserSyncService isapiEmployeeUserSyncService;
     private final EmployeeFaceDeviceSyncService employeeFaceDeviceSyncService;
+    private final ErrorJournal errorJournal;
 
     @Transactional(readOnly = true)
     public AssignmentView getAssignments(Long deviceConfigId) {
@@ -178,6 +179,7 @@ public class DeviceEmployeeAssignmentService {
                 result.setSucceeded(result.getSucceeded() + 1);
             } catch (RuntimeException ex) {
                 result.setFailed(result.getFailed() + 1);
+                errorJournal.failure(ErrorJournal.Source.DEVICE, "Əməkdaşın qeydiyyatı", "Terminal əməkdaş qeydiyyatını tamamlamadı.", device.getId(), employee.getId(), ex);
                 result.getErrors().add(employeeLabel(employee) + ": " + safeMessage(ex));
                 continue;
             }
@@ -192,6 +194,7 @@ public class DeviceEmployeeAssignmentService {
                 }
             } catch (RuntimeException ex) {
                 result.setFacesFailed(result.getFacesFailed() + 1);
+                errorJournal.failure(ErrorJournal.Source.DEVICE, "Üz şəklinin göndərilməsi", "Terminal üz şəklini qəbul etmədi.", device.getId(), employee.getId(), ex);
                 result.getErrors().add(employeeLabel(employee) + " (şəkil): " + safeMessage(ex));
             }
         }
@@ -202,7 +205,7 @@ public class DeviceEmployeeAssignmentService {
         Employee employee = employeeRepository.findById(employeeId)
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", employeeId));
         Long tenantId = TenantContext.getTenantId();
-        if (!sameTenant(tenantId, employee.getTenantId())) {
+        if (tenantId == null || !tenantId.equals(employee.getTenantId())) {
             throw new ResourceNotFoundException("Employee", employeeId);
         }
         if (Employee.EmploymentStatus.TERMINATED.equals(employee.getEmploymentStatus())) {
@@ -210,6 +213,7 @@ public class DeviceEmployeeAssignmentService {
         }
 
         Set<Long> targetDeviceConfigIds = employeeDeviceAccessRepository.findByEmployeeId(employeeId).stream()
+                .filter(access -> tenantId.equals(access.getTenantId()))
                 .map(EmployeeDeviceAccess::getDeviceConfigId)
                 .collect(Collectors.toCollection(LinkedHashSet::new));
         List<Long> areaIds = employeeAreaAssignmentService.getAreaIds(employeeId);
@@ -218,7 +222,7 @@ public class DeviceEmployeeAssignmentService {
                 employee.getTenantId()));
 
         List<DeviceConfig> devices = deviceConfigRepository.findAllById(targetDeviceConfigIds).stream()
-                .filter(device -> sameTenant(employee.getTenantId(), device.getTenantId()))
+                .filter(device -> tenantId.equals(device.getTenantId()))
                 .sorted(Comparator.comparing(DeviceConfig::getId))
                 .toList();
         EmployeeSyncResult result = new EmployeeSyncResult(
@@ -237,24 +241,22 @@ public class DeviceEmployeeAssignmentService {
                 isapiEmployeeUserSyncService.syncEmployee(employee, List.of(isapiDeviceId));
                 result.setUsersSynced(result.getUsersSynced() + 1);
             } catch (RuntimeException ex) {
-                addEmployeeSyncFailure(result, device, ex);
+                addEmployeeSyncFailure(result, device, "Əməkdaşın qeydiyyatı", ex);
                 continue;
             }
 
             try {
                 EmployeeFaceDeviceSyncService.SyncOutcome faceOutcome =
                         employeeFaceDeviceSyncService.syncIfAvailable(employee, isapiDeviceId);
-                if (EmployeeFaceDeviceSyncService.SyncOutcome.SYNCED.equals(faceOutcome)
-                        || EmployeeFaceDeviceSyncService.SyncOutcome.ALREADY_PRESENT.equals(faceOutcome)) {
+                if (EmployeeFaceDeviceSyncService.SyncOutcome.SYNCED.equals(faceOutcome)) {
                     result.setFacesSynced(result.getFacesSynced() + 1);
                 } else if (EmployeeFaceDeviceSyncService.SyncOutcome.NO_FACE.equals(faceOutcome)) {
                     result.setFacesSkipped(result.getFacesSkipped() + 1);
                 } else {
-                    result.setFailedDevices(result.getFailedDevices() + 1);
-                    result.getErrors().add(deviceLabel(device) + ": ISAPI üz sinxronizasiyası konfiqurasiya edilməyib");
+                    throw new IllegalStateException("Cihaz xidməti konfiqurasiya edilməyib.");
                 }
             } catch (RuntimeException ex) {
-                addEmployeeSyncFailure(result, device, ex);
+                addEmployeeSyncFailure(result, device, "Üz şəklinin göndərilməsi", ex);
             }
         }
         return result;
@@ -323,9 +325,11 @@ public class DeviceEmployeeAssignmentService {
                 + (employee.getLastName() == null ? "" : employee.getLastName())).trim();
     }
 
-    private void addEmployeeSyncFailure(EmployeeSyncResult result, DeviceConfig device, RuntimeException ex) {
+    private void addEmployeeSyncFailure(EmployeeSyncResult result, DeviceConfig device, String stage, RuntimeException ex) {
         result.setFailedDevices(result.getFailedDevices() + 1);
         result.getErrors().add(deviceLabel(device) + ": " + safeMessage(ex));
+        errorJournal.failure(ErrorJournal.Source.DEVICE, stage, "Təyin edilmiş terminalda sinxron tamamlanmadı.",
+                device.getId(), result.getEmployeeId(), ex);
     }
 
     private String deviceLabel(DeviceConfig device) {

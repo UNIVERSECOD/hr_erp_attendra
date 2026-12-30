@@ -63,7 +63,8 @@ class EmployeeFaceDeviceSyncServiceTest {
                 eq(HttpMethod.GET),
                 isNull(),
                 eq(String.class)))
-                .thenReturn(ResponseEntity.ok("[{\"id\":77,\"employeeNo\":\"1234\"}]"));
+                .thenReturn(ResponseEntity.ok("[{\"id\":12,\"employeeNo\":\"EMP-7\"},"
+                        + "{\"id\":77,\"employeeNo\":\"1234\",\"name\":\"Test\",\"syncedToDevice\":true}]"));
         when(restTemplate.exchange(
                 eq("http://isapi:8081/api/devices/101/users/77/face"),
                 eq(HttpMethod.POST),
@@ -125,6 +126,19 @@ class EmployeeFaceDeviceSyncServiceTest {
         assertThatThrownBy(() -> service.syncIfAvailable(employee, 101L))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("Şəkil formatı dəstəklənmir. JPG və ya PNG faylı seçin.");
+    }
+
+    @Test
+    void aConflictDoesNotConfirmThatTheNewPhotoReachedTheEmployee() throws Exception {
+        Path face = Files.write(tempDir.resolve("face.png"), new byte[]{1, 2, 3});
+        when(employeeFaceImageService.getLatestFaceImage(7L)).thenReturn(Optional.of(
+                new EmployeeFaceImageService.FaceImageData(face, "image/png")));
+        when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users"), eq(HttpMethod.GET), isNull(), eq(String.class)))
+                .thenReturn(ResponseEntity.ok("[{\"id\":77,\"employeeNo\":\"1234\"}]"));
+        when(restTemplate.exchange(eq("http://isapi:8081/api/devices/101/users/77/face"), eq(HttpMethod.POST),
+                any(HttpEntity.class), eq(String.class)))
+                .thenThrow(HttpClientErrorException.create(HttpStatus.CONFLICT, "Conflict", HttpHeaders.EMPTY, null, null));
+        assertThatThrownBy(() -> service.syncIfAvailable(employee(), 101L)).hasMessageContaining("409");
     }
 
     private Employee employee() {

@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * ISAPI REST client for UserInfo, CardInfo and AcsEvent endpoints.
@@ -34,6 +35,8 @@ import java.util.UUID;
 public class IsapiClient {
 
     private static final ObjectMapper OM = new ObjectMapper();
+    private static final Pattern XML_STATUS_CODE = Pattern.compile("<statusCode>\\s*(\\d+)\\s*</statusCode>", Pattern.CASE_INSENSITIVE);
+    private static final Pattern XML_SUB_STATUS = Pattern.compile("<subStatusCode>\\s*([\\w.-]+)\\s*</subStatusCode>", Pattern.CASE_INSENSITIVE);
 
     // Device expects ISO8601 with offset (e.g. 2026-04-21T15:19:00+04:00)
     private static final DateTimeFormatter ISAPI_DT =
@@ -247,7 +250,7 @@ public class IsapiClient {
         HttpResponse<String> resp = clientFor(device)
                 .post("/ISAPI/AccessControl/UserInfo/Record?format=json", "application/json", body);
 
-        return toUserOperationResult(resp);
+        return enrollmentResult(resp);
     }
 
     public Optional<String> findFaceUrlByEmployeeNo(DeviceEntity device, String employeeNo)
@@ -495,7 +498,7 @@ public class IsapiClient {
         HttpResponse<String> resp = clientFor(device)
                 .put("/ISAPI/AccessControl/UserInfo/Modify?format=json", "application/json", body);
 
-        return toUserOperationResult(resp);
+        return enrollmentResult(resp);
     }
 
     /**
@@ -525,18 +528,35 @@ public class IsapiClient {
 
         String body = OM.writeValueAsString(
                 Map.of("UserInfoSearchCond", Map.of(
-                        "searchID", "search_" + employeeNo,
+                        "searchID", UUID.randomUUID().toString(),
                         "searchResultPosition", 0,
                         "maxResults", 1,
-                        "UserInfo", Map.of("employeeNo", employeeNo))));
+                        "EmployeeNoList", List.of(Map.of("employeeNo", employeeNo)))));
 
         HttpResponse<String> resp = clientFor(device)
                 .post("/ISAPI/AccessControl/UserInfo/Search?format=json", "application/json", body);
 
-        if (resp.statusCode() != 200) return false;
-
-        JsonNode list = extractUserInfoList(OM.readTree(resp.body()));
-        return list.isArray() && !list.isEmpty();
+        if (resp.statusCode() == 200) {
+            JsonNode root = OM.readTree(resp.body());
+            if (root == null) throw new IOException("Empty employee search response");
+            JsonNode search = root.has("UserInfoSearch") ? root.path("UserInfoSearch") : root;
+            JsonNode users = search.path("UserInfo");
+            String status = search.path("responseStatusStrg").asText();
+            if (users.isArray() && ("OK".equalsIgnoreCase(status) || "MORE".equalsIgnoreCase(status))) {
+                for (JsonNode user : users) {
+                    if (employeeNo.equals(user.path("employeeNo").asText())) return true;
+                }
+            }
+            boolean noRows = users.isMissingNode() || users.isArray() && users.isEmpty();
+            boolean noMatches = "NO MATCH".equalsIgnoreCase(status)
+                    || "OK".equalsIgnoreCase(status) && search.has("numOfMatches");
+            if (noRows && noMatches && search.path("numOfMatches").asInt(0) == 0
+                    && search.path("totalMatches").asInt(0) == 0) return false;
+        } else if (resp.statusCode() != 400) {
+            throw new IOException("Employee search returned HTTP " + resp.statusCode());
+        }
+        // Some terminals ignore or reject the employee filter. A partial page cannot prove absence.
+        return searchDeviceUsersSnapshot(device).stream().anyMatch(user -> employeeNo.equals(user.employeeNo()));
     }
 
     /**
@@ -629,14 +649,6 @@ public class IsapiClient {
             if (response.statusCode() != 200) throw new IOException("User snapshot unavailable");
             return OM.readTree(response.body());
         });
-    }
-
-    private static JsonNode extractUserInfoList(JsonNode root) {
-        JsonNode nested = root.path("UserInfoSearch").path("UserInfo");
-        if (nested.isArray()) {
-            return nested;
-        }
-        return root.path("UserInfo");
     }
 
     public record DevicePersonInfo(
@@ -734,7 +746,7 @@ public class IsapiClient {
                 .putBytes("/ISAPI/Intelligent/FDLib/FDSetUp?format=json",
                         "multipart/form-data; boundary=" + boundary, baos.toByteArray());
 
-        return toUserOperationResult(resp);
+        return enrollmentResult(resp);
     }
 
     public UserOperationResult deleteFaceFromFDLib(DeviceEntity device, String employeeNo)
@@ -833,6 +845,38 @@ public class IsapiClient {
     private UserOperationResult toUserOperationResult(HttpResponse<String> resp) {
         boolean success = resp.statusCode() >= 200 && resp.statusCode() < 300;
         return new UserOperationResult(success, resp.statusCode(), snippet(resp.body()));
+    }
+
+    private UserOperationResult enrollmentResult(HttpResponse<String> response) {
+        String body = response.body() == null ? "" : response.body().trim();
+        String code = "";
+        String reason = "";
+        boolean accepted = response.statusCode() >= 200 && response.statusCode() < 300;
+        if (body.startsWith("{")) {
+            try {
+                JsonNode root = OM.readTree(body);
+                JsonNode status = root.has("ResponseStatus") ? root.path("ResponseStatus") : root;
+                code = status.path("statusCode").asText("");
+                reason = status.path("subStatusCode").asText("");
+                String description = status.path("statusString").asText("");
+                accepted &= description.isBlank() || "OK".equalsIgnoreCase(description);
+            } catch (IOException ex) {
+                accepted = false;
+            }
+        } else if (body.startsWith("<")) {
+            var status = XML_STATUS_CODE.matcher(body);
+            var subStatus = XML_SUB_STATUS.matcher(body);
+            if (status.find()) code = status.group(1);
+            if (subStatus.find()) reason = subStatus.group(1);
+            accepted &= !code.isEmpty() || !reason.isEmpty();
+        } else {
+            accepted &= body.isEmpty() || "OK".equalsIgnoreCase(body);
+        }
+        accepted &= (code.isEmpty() || "1".equals(code)) && (reason.isEmpty() || "OK".equalsIgnoreCase(reason));
+        String detail = "HTTP " + response.statusCode();
+        if (reason.matches("[A-Za-z][A-Za-z0-9_.-]{0,63}")) detail += ", " + reason;
+        else if (code.matches("[0-9]{1,5}")) detail += ", statusCode " + code;
+        return new UserOperationResult(accepted, response.statusCode(), detail);
     }
 
     public record UserOperationResult(boolean success, int statusCode, String responseSnippet) {}

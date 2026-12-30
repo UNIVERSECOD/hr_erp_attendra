@@ -74,6 +74,7 @@ export const az = {
     navAccessLogs: 'Keçid jurnalı',
     navSettings: 'Parametrlər',
     navAuditLogs: 'Əməliyyat jurnalı',
+    navErrors: 'Xətalar',
   },
   login: {
     subtitle: 'Davamlı qeydiyyat, dəqiq hesabat',

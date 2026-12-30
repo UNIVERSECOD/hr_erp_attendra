@@ -1,6 +1,7 @@
 package com.hic.service;
 
 import com.hic.dto.DeviceEmployeeAssignmentDTO.EmployeeSyncResult;
+import com.hic.exception.BadRequestException;
 import com.hic.exception.ResourceNotFoundException;
 import com.hic.model.Employee;
 import com.hic.repository.EmployeeRepository;
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -63,6 +65,31 @@ class EmployeeFaceSynchronizationServiceTest {
         InOrder order = inOrder(employeeFaceImageService, deviceEmployeeAssignmentService);
         order.verify(employeeFaceImageService).saveFaceImage(7L, file);
         order.verify(deviceEmployeeAssignmentService).syncEmployee(7L);
+    }
+
+    @Test
+    void retrySendsStoredPhotoWithoutCreatingAnotherProfileImage() {
+        Employee employee = new Employee();
+        employee.setTenantId(1L);
+        when(employeeRepository.findById(7L)).thenReturn(Optional.of(employee));
+        when(employeeFaceImageService.hasFaceImage(7L)).thenReturn(true);
+        EmployeeSyncResult partial = new EmployeeSyncResult(7L, 2, 1, 1, 0, 1, java.util.List.of("offline"));
+        when(deviceEmployeeAssignmentService.syncEmployee(7L)).thenReturn(partial);
+
+        assertThat(service.syncStoredPhoto(7L)).isSameAs(partial);
+        verify(employeeFaceImageService, never()).saveFaceImage(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void retryRequiresAnExistingPhotoAndTheSameTenant() {
+        Employee employee = new Employee();
+        employee.setTenantId(2L);
+        when(employeeRepository.findById(7L)).thenReturn(Optional.of(employee));
+        assertThatThrownBy(() -> service.syncStoredPhoto(7L)).isInstanceOf(ResourceNotFoundException.class);
+        verifyNoInteractions(employeeFaceImageService);
+        employee.setTenantId(1L);
+        assertThatThrownBy(() -> service.syncStoredPhoto(7L)).isInstanceOf(BadRequestException.class);
+        verifyNoInteractions(deviceEmployeeAssignmentService);
     }
 
     @Test

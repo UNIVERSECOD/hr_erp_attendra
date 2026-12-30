@@ -10,6 +10,7 @@ import com.abv.hrerpisapi.dao.repository.DeviceRepository;
 import com.abv.hrerpisapi.dao.repository.DeviceUserRepository;
 import com.abv.hrerpisapi.device.client.IsapiClient;
 import com.abv.hrerpisapi.device.client.IsapiClient.UserOperationResult;
+import com.abv.hrerpisapi.exception.DeviceEnrollmentException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -39,62 +40,18 @@ public class DeviceUserService {
         log.info("ActionLog.deviceUser.create.started deviceId={} employeeNo={}", deviceId, request.employeeNo());
         DeviceEntity device = requireDevice(deviceId);
 
-        Optional<DeviceUserEntity> existingOpt = deviceUserRepository.findByEmployeeNo(request.employeeNo());
-        if (existingOpt.isPresent()) {
-            DeviceUserEntity existing = existingOpt.get();
-            log.info("ActionLog.deviceUser.create.foundExisting userId={} employeeNo={}", existing.getId(), existing.getEmployeeNo());
-            if (request.name() != null) existing.setName(request.name());
-            if (request.userType() != null) existing.setUserType(request.userType());
-            if (request.gender() != null) existing.setGender(request.gender());
-            if (request.beginTime() != null) existing.setBeginTime(parseDateTime(request.beginTime()));
-            if (request.endTime() != null) existing.setEndTime(parseDateTime(request.endTime()));
-            existing.setSyncedToDevice(false);
-            existing = deviceUserRepository.save(existing);
-            syncUserToDevice(deviceId, existing.getId());
-            return toResponse(existing);
-        }
-
-        log.info("ActionLog.deviceUser.create.validated deviceId={} employeeNo={}", deviceId, request.employeeNo());
-        DeviceUserEntity entity = new DeviceUserEntity();
+        DeviceUserEntity entity = deviceUserRepository.findByEmployeeNo(request.employeeNo())
+                .orElseGet(DeviceUserEntity::new);
         entity.setEmployeeNo(request.employeeNo());
         entity.setName(request.name());
-        entity.setUserType(request.userType() != null ? request.userType() : "normal");
-        entity.setGender(request.gender());
-        entity.setBeginTime(parseDateTime(request.beginTime()));
-        entity.setEndTime(parseDateTime(request.endTime()));
+        if (request.userType() != null) entity.setUserType(request.userType());
+        if (entity.getUserType() == null) entity.setUserType("normal");
+        if (request.gender() != null) entity.setGender(request.gender());
+        if (request.beginTime() != null) entity.setBeginTime(parseDateTime(request.beginTime()));
+        if (request.endTime() != null) entity.setEndTime(parseDateTime(request.endTime()));
         entity.setSyncedToDevice(false);
         DeviceUserEntity saved = deviceUserRepository.save(entity);
-        log.info("ActionLog.deviceUser.create.saved deviceId={} userId={} employeeNo={}", deviceId, saved.getId(), saved.getEmployeeNo());
-
-        try {
-            UserOperationResult result = isapiClient.addDeviceUser(
-                    device, saved.getEmployeeNo(), saved.getName(), saved.getUserType(),
-                    saved.getGender(), saved.getBeginTime(), saved.getEndTime());
-            if (result.success()) {
-                saved.setSyncedToDevice(true);
-                saved.setLastSyncTime(LocalDateTime.now());
-                saved = deviceUserRepository.save(saved);
-                log.info("ActionLog.deviceUser.create.ended deviceId={} userId={} employeeNo={} synced=true",
-                        deviceId, saved.getId(), saved.getEmployeeNo());
-            } else {
-                log.warn("ActionLog.deviceUser.create.syncFailed deviceId={} userId={} employeeNo={} statusCode={} response={}",
-                        deviceId, saved.getId(), saved.getEmployeeNo(), result.statusCode(), result.responseSnippet());
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                        "Sync failed for device " + deviceId + ": " + result.responseSnippet());
-            }
-        } catch (IOException | InterruptedException e) {
-            if (e instanceof InterruptedException) Thread.currentThread().interrupt();
-            log.warn("ActionLog.deviceUser.create.syncError deviceId={} userId={} employeeNo={} error={}",
-                    deviceId, saved.getId(), saved.getEmployeeNo(), e.getMessage());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Sync error for device " + deviceId + ": " + e.getMessage());
-        }
-
-        if (saved.isSyncedToDevice() && saved.getFaceDataUrl() != null && !saved.getFaceDataUrl().isBlank()) {
-            uploadFaceByUrl(device, saved);
-        }
-
-        return toResponse(saved);
+        return toResponse(synchronizeUser(device, saved));
     }
 
     public DeviceUserResponse getDeviceUser(Long deviceId, Long userId) {
@@ -345,8 +302,12 @@ public class DeviceUserService {
     public DeviceUserSyncResponse syncUserToDevice(Long deviceId, Long userId) {
         log.info("ActionLog.deviceUser.sync.started deviceId={} userId={}", deviceId, userId);
         DeviceEntity device = requireDevice(deviceId);
-        DeviceUserEntity entity = requireDeviceUser(userId);
+        DeviceUserEntity saved = synchronizeUser(device, requireDeviceUser(userId));
+        return toSyncResponse(saved, "SUCCESS", "User synced successfully");
+    }
 
+    private DeviceUserEntity synchronizeUser(DeviceEntity device, DeviceUserEntity entity) {
+        Long deviceId = device.getId();
         try {
             boolean exists = isapiClient.deviceUserExists(device, entity.getEmployeeNo());
             UserOperationResult result;
@@ -370,19 +331,17 @@ public class DeviceUserService {
                 entity = deviceUserRepository.save(entity);
                 log.info("ActionLog.deviceUser.sync.ended deviceId={} userId={} employeeNo={} synced=true",
                         deviceId, entity.getId(), entity.getEmployeeNo());
-                return toSyncResponse(entity, "SUCCESS", "User synced successfully");
+                return entity;
             } else {
                 log.warn("ActionLog.deviceUser.sync.failed deviceId={} userId={} employeeNo={} statusCode={} response={}",
                         deviceId, entity.getId(), entity.getEmployeeNo(), result.statusCode(), result.responseSnippet());
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                        "Sync failed for device " + deviceId + ": " + result.responseSnippet());
+                throw new DeviceEnrollmentException("Terminal əməkdaş məlumatlarını qəbul etmədi (" + result.responseSnippet() + ").");
             }
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("ActionLog.deviceUser.sync.error deviceId={} userId={} employeeNo={} error={}",
                     deviceId, entity.getId(), entity.getEmployeeNo(), e.getMessage());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                    "Sync error for device " + deviceId + ": " + e.getMessage());
+            throw new DeviceEnrollmentException("Terminalda əməkdaş yoxlanılmadı. Cihazın bağlantısını və giriş parametrlərini yoxlayın.");
         }
     }
 
@@ -411,14 +370,13 @@ public class DeviceUserService {
             } else {
                 log.warn("ActionLog.deviceUser.face.upload.failed deviceId={} userId={} employeeNo={} statusCode={} response={}",
                         deviceId, entity.getId(), entity.getEmployeeNo(), result.statusCode(), result.responseSnippet());
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
-                        "Face upload failed: " + result.responseSnippet());
+                throw new DeviceEnrollmentException("Terminal üz şəklini qəbul etmədi (" + result.responseSnippet() + ").");
             }
         } catch (IOException | InterruptedException e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             log.warn("ActionLog.deviceUser.face.upload.error deviceId={} userId={} employeeNo={} error={}",
                     deviceId, entity.getId(), entity.getEmployeeNo(), e.getMessage());
-            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Face upload error: " + e.getMessage());
+            throw new DeviceEnrollmentException("Şəkil göndərilərkən terminaldan cavab alınmadı. Cihazın bağlantısını yoxlayın.");
         }
 
         return toResponse(entity);

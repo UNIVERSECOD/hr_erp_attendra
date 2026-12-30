@@ -51,6 +51,11 @@ public class EmployeeFaceController {
                 employeeFaceSynchronizationService.saveAndSync(employeeId, file)));
     }
 
+    @PostMapping("/employee/{employeeId}/image/sync")
+    public ResponseEntity<ApiResponse<EmployeeSyncResult>> syncStoredPhoto(@PathVariable Long employeeId) {
+        return ResponseEntity.ok(ApiResponse.success(employeeFaceSynchronizationService.syncStoredPhoto(employeeId)));
+    }
+
     @DeleteMapping("/employee/{employeeId}/image")
     public ResponseEntity<Void> deleteEmployeeFaceImage(@PathVariable Long employeeId) {
         employeeFaceImageService.deleteFaceImages(employeeId);
