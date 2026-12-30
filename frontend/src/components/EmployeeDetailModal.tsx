@@ -1,8 +1,12 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Employee } from '../types'
 import LeaveUsageTable from './LeaveUsageTable.tsx'
 import EmployeeVehiclePanel from './EmployeeVehiclePanel'
 import { useAuthStore } from '../store/authStore'
+import { employeeApi } from '../api/employeeApi.ts'
+import { faceSyncWarning } from '../utils/faceImage.ts'
+import { getApiErrorMessage } from '../utils/apiError.ts'
+import { toast } from '../store/toastStore.ts'
 
 interface EmployeeDetailModalProps {
   employee: Employee
@@ -40,6 +44,30 @@ export default function EmployeeDetailModal({
   onViewPermissionHistory,
 }: EmployeeDetailModalProps) {
   const canManageVehicles = useAuthStore(state => state.user?.userType === 'HEAD_OFFICE_HR')
+  const [sendingPhoto, setSendingPhoto] = useState(false)
+  const [syncMessage, setSyncMessage] = useState('')
+
+  const sendPhoto = async () => {
+    setSendingPhoto(true)
+    setSyncMessage('')
+    try {
+      const { data } = await employeeApi.syncStoredPhoto(employee.id)
+      const warning = faceSyncWarning(data.data)
+      if (warning) {
+        setSyncMessage(warning)
+        toast.warning('Şəklin cihaz sinxronu tamamlanmadı', warning)
+      } else {
+        toast.success('Şəkil təyin edilmiş terminallara göndərildi')
+      }
+    } catch (error) {
+      const message = getApiErrorMessage(error, 'Şəkil göndərilmədi.')
+      setSyncMessage(message)
+      toast.error('Şəkil göndərilmədi', message)
+    } finally {
+      setSendingPhoto(false)
+    }
+  }
+
   // Close on Escape key
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -94,6 +122,16 @@ export default function EmployeeDetailModal({
                   <span className="text-6xl font-bold" style={{ color: '#9333ea' }}>
                     {`${employee.firstName.charAt(0)}${employee.lastName.charAt(0)}`.toUpperCase()}
                   </span>
+                </div>
+              )}
+
+              {profileImageSrc && employee.employmentStatus !== 'TERMINATED' && (
+                <div className="mt-3">
+                  <button type="button" disabled={sendingPhoto} onClick={sendPhoto}
+                    className="rounded-lg border border-purple-200 px-3 py-2 text-sm font-medium text-purple-700 hover:bg-purple-50 disabled:opacity-50">
+                    {sendingPhoto ? 'Göndərilir…' : 'Şəkli terminallara göndər'}
+                  </button>
+                  {syncMessage && <p role="status" className="mt-2 text-sm text-amber-800">{syncMessage}</p>}
                 </div>
               )}
 

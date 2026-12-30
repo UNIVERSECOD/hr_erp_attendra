@@ -3,6 +3,7 @@ package com.hic.scheduler;
 import com.hic.model.Tenant;
 import com.hic.repository.TenantRepository;
 import com.hic.service.DoorAttendanceSyncService;
+import com.hic.service.ErrorJournal;
 import com.hic.util.TenantContext;
 import com.hic.util.AppTimeZone;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,7 @@ public class AttendanceSyncScheduler {
 
     private final TenantRepository tenantRepository;
     private final DoorAttendanceSyncService doorAttendanceSyncService;
+    private final ErrorJournal errorJournal;
     private final Map<Long, LocalDateTime> lastSyncAttempts = new ConcurrentHashMap<>();
 
     // Check once per minute; each tenant keeps its own configured sync interval.
@@ -45,6 +47,8 @@ public class AttendanceSyncScheduler {
                         tenant.getCompanyName(), tenant.getId(), intervalMinutes);
                 doorAttendanceSyncService.syncAllDevices(start, end, 500);
             } catch (Exception e) {
+                errorJournal.failure(ErrorJournal.Source.ATTENDANCE, "Avtomatik davamiyyət sinxronu",
+                        "Davamiyyət məlumatları yenilənmədi.", null, null, e);
                 log.error("Failed to sync attendance for tenant id: " + tenant.getId(), e);
             } finally {
                 TenantContext.clear();

@@ -1,5 +1,6 @@
 package com.hic.service;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -22,7 +23,6 @@ import org.springframework.web.client.RestTemplate;
 
 import java.nio.file.Files;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 
 @Service
@@ -35,7 +35,6 @@ public class EmployeeFaceDeviceSyncService {
     public enum SyncOutcome {
         SYNCED,
         NO_FACE,
-        ALREADY_PRESENT,
         NOT_CONFIGURED
     }
 
@@ -59,15 +58,12 @@ public class EmployeeFaceDeviceSyncService {
         try {
             Long deviceUserId = findDeviceUserIdWithRetry(isapiDeviceId, resolveDevicePersonNo(employee));
             if (deviceUserId == null) {
-                throw new IllegalStateException("Device user was not found after identity synchronization");
+                throw new IllegalStateException("Əməkdaşın terminal nömrəsi cihaz xidmətində tapılmadı.");
             }
             byte[] imageBytes = Files.readAllBytes(face.get().path());
             uploadFace(isapiDeviceId, deviceUserId, imageBytes, face.get().contentType());
             return SyncOutcome.SYNCED;
         } catch (HttpStatusCodeException ex) {
-            if (isAlreadyPresent(ex)) {
-                return SyncOutcome.ALREADY_PRESENT;
-            }
             throw new IllegalStateException(extractUpstreamMessage(ex), ex);
         } catch (RuntimeException ex) {
             throw ex;
@@ -111,10 +107,9 @@ public class EmployeeFaceDeviceSyncService {
             users = objectMapper.convertValue(data != null && data.isArray() ? data : root, new TypeReference<>() { });
         }
 
-        String normalizedEmployeeNo = employeeNo.trim().toLowerCase(Locale.ROOT);
         return users.stream()
                 .filter(user -> user != null && user.getId() != null && StringUtils.hasText(user.getEmployeeNo()))
-                .filter(user -> normalizedEmployeeNo.equals(user.getEmployeeNo().trim().toLowerCase(Locale.ROOT)))
+                .filter(user -> employeeNo.equals(user.getEmployeeNo()))
                 .map(DeviceUser::getId)
                 .findFirst()
                 .orElse(null);
@@ -154,17 +149,6 @@ public class EmployeeFaceDeviceSyncService {
         }
     }
 
-    private boolean isAlreadyPresent(HttpStatusCodeException ex) {
-        String message = ex.getResponseBodyAsString();
-        if (!StringUtils.hasText(message)) {
-            message = ex.getMessage();
-        }
-        String normalized = message == null ? "" : message.toLowerCase(Locale.ROOT);
-        return ex.getStatusCode().value() == 409
-                || normalized.contains("already exist")
-                || normalized.contains("duplicate");
-    }
-
     private String extractUpstreamMessage(HttpStatusCodeException ex) {
         String responseBody = ex.getResponseBodyAsString();
         if (StringUtils.hasText(responseBody)) {
@@ -178,7 +162,7 @@ public class EmployeeFaceDeviceSyncService {
                 // Fall back to a stable Azerbaijani message below.
             }
         }
-        return "Üz şəkli cihazla sinxronlaşdırılmadı.";
+        return "Üz şəkli cihazla sinxronlaşdırılmadı (HTTP " + ex.getStatusCode().value() + ").";
     }
 
     private String resolveDevicePersonNo(Employee employee) {
@@ -193,6 +177,7 @@ public class EmployeeFaceDeviceSyncService {
     }
 
     @Data
+    @JsonIgnoreProperties(ignoreUnknown = true)
     private static class DeviceUser {
         private Long id;
         private String employeeNo;

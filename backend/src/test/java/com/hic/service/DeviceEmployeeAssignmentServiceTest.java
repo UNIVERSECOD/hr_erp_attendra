@@ -44,6 +44,7 @@ class DeviceEmployeeAssignmentServiceTest {
     @Mock private EmployeeAreaAssignmentService employeeAreaAssignmentService;
     @Mock private IsapiEmployeeUserSyncService isapiEmployeeUserSyncService;
     @Mock private EmployeeFaceDeviceSyncService employeeFaceDeviceSyncService;
+    @Mock private ErrorJournal errorJournal;
 
     @InjectMocks
     private DeviceEmployeeAssignmentService service;
@@ -120,6 +121,7 @@ class DeviceEmployeeAssignmentServiceTest {
         DeviceConfig firstDevice = device();
         DeviceConfig secondDevice = device(6L, "102", "Exit");
         EmployeeDeviceAccess explicitAccess = new EmployeeDeviceAccess();
+        explicitAccess.setTenantId(1L);
         explicitAccess.setEmployeeId(1L);
         explicitAccess.setDeviceConfigId(5L);
 
@@ -133,7 +135,7 @@ class DeviceEmployeeAssignmentServiceTest {
         when(employeeFaceDeviceSyncService.syncIfAvailable(employee, 101L))
                 .thenReturn(EmployeeFaceDeviceSyncService.SyncOutcome.SYNCED);
         when(employeeFaceDeviceSyncService.syncIfAvailable(employee, 102L))
-                .thenReturn(EmployeeFaceDeviceSyncService.SyncOutcome.ALREADY_PRESENT);
+                .thenReturn(EmployeeFaceDeviceSyncService.SyncOutcome.SYNCED);
 
         EmployeeSyncResult result = service.syncEmployee(1L);
 

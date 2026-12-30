@@ -163,6 +163,16 @@ const navItems: NavItem[] = [
     ),
   },
   {
+    path: '/errors',
+    labelKey: 'layout.navErrors',
+    headOfficeOnly: true,
+    icon: (
+      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="m10.3 4.5-8 14A2 2 0 004 21h16a2 2 0 001.7-2.5l-8-14a2 2 0 00-3.4 0ZM12 9v4m0 4h.01" />
+      </svg>
+    ),
+  },
+  {
     path: '/audit-logs',
     labelKey: 'layout.navAuditLogs',
     headOfficeOnly: true,

@@ -1,5 +1,6 @@
 package com.abv.hrerpisapi.service;
 
+import com.abv.hrerpisapi.controller.DeviceUserController.DeviceUserCreateRequest;
 import com.abv.hrerpisapi.dao.entity.DeviceEntity;
 import com.abv.hrerpisapi.dao.entity.DeviceUserEntity;
 import com.abv.hrerpisapi.dao.repository.DeviceRepository;
@@ -17,7 +18,10 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -36,6 +40,47 @@ class DeviceUserServiceTest {
 
     @InjectMocks
     private DeviceUserService service;
+
+    @Test
+    void firstSyncOfAnImportedEmployeeUpdatesTheExistingTerminalRecord() throws Exception {
+        DeviceEntity terminal = device(101L);
+        when(deviceRepository.findById(101L)).thenReturn(Optional.of(terminal));
+        when(deviceUserRepository.save(any(DeviceUserEntity.class))).thenAnswer(call -> {
+            DeviceUserEntity row = call.getArgument(0);
+            row.setId(77L);
+            return row;
+        });
+        when(isapiClient.deviceUserExists(terminal, "0017")).thenReturn(true);
+        when(isapiClient.updateDeviceUser(terminal, "0017", "Test Person", "normal", null, null, null))
+                .thenReturn(new UserOperationResult(true, 200, "ok"));
+
+        var result = service.createDeviceUser(101L,
+                new DeviceUserCreateRequest("0017", "Test Person", null, null, null, null));
+
+        assertThat(result.id()).isEqualTo(77L);
+        assertThat(result.syncedToDevice()).isTrue();
+        verify(isapiClient, never()).addDeviceUser(any(), anyString(), any(), any(), any(), any(), any());
+        verify(isapiClient, never()).deleteDeviceUser(any(), anyString());
+    }
+
+    @Test
+    void sharedCachedEmployeeIsAddedOnlyToTheTargetTerminalWhenMissing() throws Exception {
+        DeviceEntity terminal = device(102L);
+        DeviceUserEntity cached = user(77L, "0017");
+        cached.setUserType("visitor");
+        cached.setSyncedToDevice(true);
+        when(deviceRepository.findById(102L)).thenReturn(Optional.of(terminal));
+        when(deviceUserRepository.findByEmployeeNo("0017")).thenReturn(Optional.of(cached));
+        when(deviceUserRepository.save(cached)).thenReturn(cached);
+        when(isapiClient.deviceUserExists(terminal, "0017")).thenReturn(false);
+        when(isapiClient.addDeviceUser(terminal, "0017", "Test Person", "visitor", null, null, null))
+                .thenReturn(new UserOperationResult(true, 200, "ok"));
+
+        var result = service.createDeviceUser(102L,
+                new DeviceUserCreateRequest("0017", "Test Person", null, null, null, null));
+        assertThat(result.syncedToDevice()).isTrue();
+        verify(isapiClient, never()).updateDeviceUser(any(), anyString(), any(), any(), any(), any(), any());
+    }
 
     @Test
     void uploadFace_normalizesImageBeforeSendingToDevice() throws Exception {

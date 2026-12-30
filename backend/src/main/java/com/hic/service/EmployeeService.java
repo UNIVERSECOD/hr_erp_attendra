@@ -57,6 +57,7 @@ public class EmployeeService {
     private final DoorRepository doorRepository;
     private final EmployeeDeviceAccessRepository employeeDeviceAccessRepository;
     private final IsapiEmployeeUserSyncService isapiEmployeeUserSyncService;
+    private final ErrorJournal errorJournal;
     private final EmployeeDeviceRemovalService employeeDeviceRemovalService;
     private final com.hic.repository.EmployeeDeviceRemovalJobRepository removalJobRepository;
     private final UserScopeService userScopeService;
@@ -643,6 +644,8 @@ public class EmployeeService {
             isapiEmployeeUserSyncService.syncEmployee(employee, isapiDeviceIds);
         } catch (RuntimeException ex) {
             log.warn("Employee {} was saved but device sync failed: {}", employee.getEmployeeId(), ex.getMessage());
+            errorJournal.failure(ErrorJournal.Source.DEVICE, "Profil saxlanarkən cihaz sinxronu",
+                    "Əməkdaş saxlanıldı, cihaz qeydiyyatı tamamlanmadı.", null, employee.getId(), ex);
         }
     }
 

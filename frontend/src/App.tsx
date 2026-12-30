@@ -31,6 +31,7 @@ const DeviceEmployeeImportPage = lazy(() => import('./pages/DeviceEmployeeImport
 const SettingsPage = lazy(() => import('./pages/SettingsPage.tsx'))
 const BackupRestoreProgressPage = lazy(() => import('./pages/BackupRestoreProgressPage.tsx'))
 const AuditLogPage = lazy(() => import('./pages/AuditLogPage.tsx'))
+const ErrorJournalPage = lazy(() => import('./pages/ErrorJournalPage.tsx'))
 
 const HR_ROLES = ['HEAD_OFFICE_HR', 'OFFICE_HR', 'DEPARTMENT_HR']
 
@@ -141,6 +142,7 @@ export default function App() {
           <Route path="/employees" element={<HrRoute><AppLayout><EmployeesPage /></AppLayout></HrRoute>} />
           <Route path="/branches" element={<HrRoute><AppLayout><BranchesPage /></AppLayout></HrRoute>} />
           <Route path="/audit-logs" element={<HeadOfficeHrRoute><AppLayout><AuditLogPage /></AppLayout></HeadOfficeHrRoute>} />
+          <Route path="/errors" element={<HeadOfficeHrRoute><AppLayout><ErrorJournalPage /></AppLayout></HeadOfficeHrRoute>} />
           <Route path="/departments" element={<HrRoute><AppLayout><DepartmentsPage /></AppLayout></HrRoute>} />
           <Route path="/positions" element={<HrRoute><AppLayout><PositionsPage /></AppLayout></HrRoute>} />
           <Route path="/attendance" element={<HrRoute><AppLayout><AttendancePage /></AppLayout></HrRoute>} />

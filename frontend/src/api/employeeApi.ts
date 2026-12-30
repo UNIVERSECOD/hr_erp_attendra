@@ -40,6 +40,8 @@ export const employeeApi = {
   },
   getFaceImage: (employeeId: number) =>
     client.get<Blob>(`/faces/employee/${employeeId}/image`, { responseType: 'blob' }),
+  syncStoredPhoto: (employeeId: number) =>
+    client.post<ApiResponse<EmployeeDeviceSyncResult>>(`/faces/employee/${employeeId}/image/sync`),
   deleteFaceImage: (employeeId: number) =>
     client.delete(`/faces/employee/${employeeId}/image`),
 }
