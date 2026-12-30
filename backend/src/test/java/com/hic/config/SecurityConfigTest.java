@@ -1,6 +1,10 @@
 package com.hic.config;
 
 import com.hic.controller.EventReadController;
+import com.hic.controller.ErrorJournalController;
+import com.hic.service.ErrorJournal;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import com.hic.model.User;
 import com.hic.repository.UserRepository;
 import com.hic.service.IsapiProxyService;
@@ -25,7 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = EventReadController.class)
+@WebMvcTest(controllers = {EventReadController.class, ErrorJournalController.class})
 @Import({SecurityConfig.class, JwtAuthenticationFilter.class, RateLimitFilter.class})
 class SecurityConfigTest {
 
@@ -34,6 +38,9 @@ class SecurityConfigTest {
 
     @MockBean
     private IsapiProxyService isapiProxyService;
+
+    @MockBean
+    private ErrorJournal errorJournal;
 
     @MockBean
     private JwtUtil jwtUtil;
@@ -81,6 +88,22 @@ class SecurityConfigTest {
                         .header("Authorization", "Bearer access-token"))
                 .andExpect(status().isOk())
                 .andExpect(content().json("[]"));
+    }
+
+    @Test
+    void headOfficeHrCanOpenTheErrorJournal() throws Exception {
+        mockAuthenticatedUser(User.UserType.HEAD_OFFICE_HR);
+        when(errorJournal.list(null, null, null, null, 0, 25)).thenReturn(Page.empty(PageRequest.of(0, 25)));
+        mockMvc.perform(get("/api/error-log").header("Authorization", "Bearer access-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content").isArray());
+    }
+
+    @Test
+    void officeHrCannotReadTheCompanyErrorJournal() throws Exception {
+        mockAuthenticatedUser(User.UserType.OFFICE_HR);
+        mockMvc.perform(get("/api/error-log").header("Authorization", "Bearer access-token"))
+                .andExpect(status().isForbidden());
     }
 
     private void mockAuthenticatedUser(User.UserType userType) {
