@@ -32,37 +32,6 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
 
     @Query("""
             SELECT e FROM Employee e
-            WHERE (:tenantId IS NULL OR e.tenantId = :tenantId)
-              AND e.employmentStatus <> :excludedStatus
-              AND (:status IS NULL OR e.employmentStatus = :status)
-              AND (:departmentId IS NULL OR e.departmentId = :departmentId)
-              AND (:branchId IS NULL OR e.branchId = :branchId OR EXISTS (
-                    SELECT ea.id FROM EmployeeArea ea
-                    WHERE ea.employeeId = e.id AND ea.branchId = :branchId
-              ))
-              AND (:shiftType IS NULL
-                   OR (:shiftType = 'STANDARD' AND UPPER(COALESCE(e.shiftType, '')) IN ('MORNING','NIGHT','STANDARD'))
-                   OR (:shiftType = 'FLEXIBLE' AND UPPER(COALESCE(e.shiftType, '')) IN ('FLEXIBLE','FIRST_ENTRY','SERBEST','FREE_SHIFT','FREE'))
-                   OR UPPER(COALESCE(e.shiftType, '')) = UPPER(:shiftType))
-              AND (LOWER(e.firstName) LIKE LOWER(CONCAT('%', :query, '%'))
-                   OR LOWER(e.lastName) LIKE LOWER(CONCAT('%', :query, '%'))
-                   OR LOWER(CONCAT(e.firstName, ' ', e.lastName)) LIKE LOWER(CONCAT('%', :query, '%'))
-                   OR LOWER(e.employeeId) LIKE LOWER(CONCAT('%', :query, '%'))
-                   OR LOWER(e.finNumber) LIKE LOWER(CONCAT('%', :query, '%'))
-                   OR LOWER(e.email) LIKE LOWER(CONCAT('%', :query, '%')))
-            """)
-    Page<Employee> findActiveByFilters(
-            @Param("tenantId") Long tenantId,
-            @Param("excludedStatus") EmploymentStatus excludedStatus,
-            @Param("query") String query,
-            @Param("departmentId") Long departmentId,
-            @Param("status") EmploymentStatus status,
-            @Param("shiftType") String shiftType,
-            @Param("branchId") Long branchId,
-            Pageable pageable);
-
-    @Query("""
-            SELECT e FROM Employee e
             WHERE e.tenantId = :tenantId
               AND EXISTS (
                   SELECT ea.id FROM EmployeeArea ea
@@ -233,9 +202,25 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long> {
                                  @Param("query") String query,
                                  Pageable pageable);
 
-    long countByDepartmentId(Long departmentId);
+    String IN_EMPLOYEE_AREA = """
+            and (:branchId is null or e.branchId = :branchId or exists (
+                 select a.id from EmployeeArea a where a.employeeId = e.id
+                   and a.tenantId = e.tenantId and a.branchId = :branchId))
+            """;
 
-    long countByPositionId(Long positionId);
+    @Query("""
+            select count(e) from Employee e where e.tenantId = :tenantId
+              and e.employmentStatus in (ACTIVE, ON_LEAVE)
+              and (:departmentId is null or e.departmentId = :departmentId)
+              and (:positionId is null or e.positionId = :positionId)
+            """ + IN_EMPLOYEE_AREA)
+    long countCurrentStaff(@Param("tenantId") Long tenantId, @Param("departmentId") Long departmentId,
+                           @Param("positionId") Long positionId, @Param("branchId") Long branchId);
+
+    @Query("select count(e) from Employee e where e.tenantId = :tenantId and e.employmentStatus = :status "
+            + IN_EMPLOYEE_AREA)
+    long countScopedStatus(@Param("tenantId") Long tenantId, @Param("branchId") Long branchId,
+                           @Param("status") EmploymentStatus status);
 
     @Query("SELECT DISTINCT e.area FROM Employee e WHERE e.tenantId = :tenantId AND e.area IS NOT NULL AND e.area <> '' ORDER BY e.area")
     List<String> findDistinctAreasByTenantId(@Param("tenantId") Long tenantId);

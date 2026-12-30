@@ -34,6 +34,7 @@ public class DashboardController {
     private static final String DEFAULT_LOG_STATUS = "RECORDED";
 
     private final EmployeeRepository employeeRepository;
+    private final com.hic.service.UserScopeService userScopeService;
     private final DeviceConfigRepository deviceConfigRepository;
     private final AttendanceLogRepository attendanceLogRepository;
     private final LeaveRequestRepository leaveRequestRepository;
@@ -50,38 +51,18 @@ public class DashboardController {
     public ResponseEntity<ApiResponse<DashboardStatsDTO>> getStats() {
         Long tenantId = TenantContext.getTenantId();
 
-        long totalEmployees;
-        long activeEmployees;
-        long onLeaveEmployees;
-        long activeDevices;
-        long totalDevices;
-        long todayAttendance;
-        long pendingLeaves;
-
+        Long branchId = userScopeService.resolveBranchScope(null);
+        long activeEmployees = employeeRepository.countScopedStatus(tenantId, branchId, EmploymentStatus.ACTIVE);
+        long onLeaveEmployees = employeeRepository.countScopedStatus(tenantId, branchId, EmploymentStatus.ON_LEAVE);
+        long activeDevices = deviceConfigRepository.countByTenantIdAndStatus(tenantId, "ACTIVE");
+        long totalDevices = deviceConfigRepository.countByTenantId(tenantId);
         LocalDateTime todayStart = AppTimeZone.today().atStartOfDay();
-        LocalDateTime tomorrowStart = todayStart.plusDays(1);
-
-        if (tenantId != null) {
-            totalEmployees = employeeRepository.countByTenantId(tenantId);
-            activeEmployees = employeeRepository.countByTenantIdAndEmploymentStatus(tenantId, EmploymentStatus.ACTIVE);
-            onLeaveEmployees = employeeRepository.countByTenantIdAndEmploymentStatus(tenantId, EmploymentStatus.ON_LEAVE);
-            activeDevices = deviceConfigRepository.countByTenantIdAndStatus(tenantId, "ACTIVE");
-            totalDevices = deviceConfigRepository.countByTenantId(tenantId);
-            todayAttendance = attendanceLogRepository.countDistinctEmployeesCheckedIn(
-                    tenantId, todayStart, tomorrowStart);
-            pendingLeaves = leaveRequestRepository.countByTenantIdAndStatus(tenantId, LeaveStatus.PENDING);
-        } else {
-            totalEmployees = employeeRepository.count();
-            activeEmployees = employeeRepository.countByEmploymentStatus(EmploymentStatus.ACTIVE);
-            onLeaveEmployees = employeeRepository.countByEmploymentStatus(EmploymentStatus.ON_LEAVE);
-            activeDevices = deviceConfigRepository.countByStatus("ACTIVE");
-            totalDevices = deviceConfigRepository.count();
-            todayAttendance = attendanceLogRepository.countDistinctEmployeesCheckedIn(todayStart, tomorrowStart);
-            pendingLeaves = leaveRequestRepository.findByStatus(LeaveStatus.PENDING).size();
-        }
+        long todayAttendance = attendanceLogRepository.countDistinctEmployeesCheckedIn(
+                tenantId, branchId, todayStart, todayStart.plusDays(1));
+        long pendingLeaves = leaveRequestRepository.countByTenantIdAndStatus(tenantId, LeaveStatus.PENDING);
 
         DashboardStatsDTO stats = DashboardStatsDTO.builder()
-                .totalEmployees(totalEmployees)
+                .totalEmployees(activeEmployees + onLeaveEmployees)
                 .activeEmployees(activeEmployees)
                 .onLeaveEmployees(onLeaveEmployees)
                 .activeDevices(activeDevices)
@@ -97,21 +78,13 @@ public class DashboardController {
     public ResponseEntity<ApiResponse<Map<String, Object>>> getSummary() {
         Long tenantId = TenantContext.getTenantId();
 
-        long totalEmployees = tenantId != null
-                ? employeeRepository.countByTenantId(tenantId)
-                : employeeRepository.count();
-        long activeEmployees = tenantId != null
-                ? employeeRepository.countByTenantIdAndEmploymentStatus(tenantId, EmploymentStatus.ACTIVE)
-                : employeeRepository.countByEmploymentStatus(EmploymentStatus.ACTIVE);
-        long onLeaveEmployees = tenantId != null
-                ? employeeRepository.countByTenantIdAndEmploymentStatus(tenantId, EmploymentStatus.ON_LEAVE)
-                : employeeRepository.countByEmploymentStatus(EmploymentStatus.ON_LEAVE);
-        long pendingLeaves = tenantId != null
-                ? leaveRequestRepository.countByTenantIdAndStatus(tenantId, LeaveStatus.PENDING)
-                : leaveRequestRepository.findByStatus(LeaveStatus.PENDING).size();
+        Long branchId = userScopeService.resolveBranchScope(null);
+        long activeEmployees = employeeRepository.countScopedStatus(tenantId, branchId, EmploymentStatus.ACTIVE);
+        long onLeaveEmployees = employeeRepository.countScopedStatus(tenantId, branchId, EmploymentStatus.ON_LEAVE);
+        long pendingLeaves = leaveRequestRepository.countByTenantIdAndStatus(tenantId, LeaveStatus.PENDING);
 
         return ResponseEntity.ok(ApiResponse.success(Map.of(
-                "totalEmployees", totalEmployees,
+                "totalEmployees", activeEmployees + onLeaveEmployees,
                 "activeEmployees", activeEmployees,
                 "onLeaveEmployees", onLeaveEmployees,
                 "pendingLeaves", pendingLeaves

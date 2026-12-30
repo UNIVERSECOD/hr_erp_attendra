@@ -65,9 +65,9 @@ class EmployeeControllerTest {
     void getAll_returnsPaginatedResponse() throws Exception {
         EmployeeResponseDTO dto = buildResponseDTO();
         PaginatedResponse<EmployeeResponseDTO> page = PaginatedResponse.of(List.of(dto), 1L, 1, 0, 20);
-        when(employeeService.getAll(0, 20, null, null, null, null, null, null)).thenReturn(page);
+        when(employeeService.getAll(0, 20, null, null, null, null, 37L, null, null)).thenReturn(page);
 
-        mockMvc.perform(get("/api/employees?page=0&size=20"))
+        mockMvc.perform(get("/api/employees?page=0&size=20&positionId=37"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].firstName").value("John"))
                 .andExpect(jsonPath("$.totalElements").value(1));

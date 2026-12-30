@@ -31,6 +31,7 @@ Read `docs/CODEX_HANDOFF.md` before changing this repository. Treat the checked-
 ## Product Rules
 
 - UI language is Azerbaijani-first.
+- Every current and future Attendra edition must support filtering employees by position and searching the full employee profile across all pages, including the termination archive. Current headcount totals and department and position counts include active and on-leave employees only. Verify these together with tenant and area scoping before release.
 - Every current and future Attendra edition must ship the `Xətalar` section. Before release, verify that head-office HR can open it from the menu, find a recorded error with its diagnostic context, and see only their own company’s records.
 - Do not build a separate mobile version. Keep the existing responsive web UI working.
 - Field validation stays beside the relevant field. Toasts summarize completed operations, errors, warnings, and session expiry.

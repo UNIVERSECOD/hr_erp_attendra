@@ -1,6 +1,7 @@
 package com.hic.service;
 
 import com.hic.dto.EmployeeDTO;
+import com.hic.dto.EmployeeDirectoryPage;
 import com.hic.dto.EmployeeTerminationResultDTO;
 import com.hic.dto.EmployeeSearchResultDTO;
 import com.hic.dto.EmployeeResponseDTO;
@@ -19,6 +20,7 @@ import com.hic.repository.DepartmentRepository;
 import com.hic.repository.DeviceConfigRepository;
 import com.hic.repository.DoorRepository;
 import com.hic.repository.EmployeeDeviceAccessRepository;
+import com.hic.repository.EmployeeDirectoryRepository;
 import com.hic.repository.EmployeeRepository;
 import com.hic.repository.PositionRepository;
 import com.hic.repository.TenantRepository;
@@ -49,6 +51,7 @@ import java.util.stream.Collectors;
 public class EmployeeService {
 
     private final EmployeeRepository employeeRepository;
+    private final EmployeeDirectoryRepository employeeDirectoryRepository;
     private final DepartmentRepository departmentRepository;
     private final PositionRepository positionRepository;
     private final TimetableRepository timetableRepository;
@@ -70,9 +73,10 @@ public class EmployeeService {
     }
 
     public PaginatedResponse<EmployeeResponseDTO> getAll(int page, int size, String sortBy, Long requestedBranchId) {
-        return getAll(page, size, sortBy, requestedBranchId, null, null, null, null);
+        return getAll(page, size, sortBy, requestedBranchId, null, null, null, null, null);
     }
 
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public PaginatedResponse<EmployeeResponseDTO> getAll(
             int page,
             int size,
@@ -80,25 +84,17 @@ public class EmployeeService {
             Long requestedBranchId,
             String query,
             Long departmentId,
+            Long positionId,
             EmploymentStatus status,
             String shiftType) {
         Pageable pageable = PageRequest.of(page, size, Sort.by(sortBy != null ? sortBy : "id"));
         Long tenantId = TenantContext.getTenantId();
         Long effectiveBranchId = userScopeService.resolveBranchScope(requestedBranchId);
-        String normalizedQuery = query == null || query.isBlank() ? "" : query.trim();
-        String normalizedShift = shiftType == null || shiftType.isBlank()
-                ? null
-                : shiftType.trim().toUpperCase(java.util.Locale.ROOT);
-        Page<Employee> employeePage = employeeRepository.findActiveByFilters(
-                tenantId,
-                EmploymentStatus.TERMINATED,
-                normalizedQuery,
-                departmentId,
-                status,
-                normalizedShift,
-                effectiveBranchId,
-                pageable);
-        return buildPaginatedResponse(employeePage);
+        var filter = new EmployeeDirectoryRepository.Filter(tenantId, effectiveBranchId, departmentId, positionId,
+                status, shiftType, query);
+        var result = employeeDirectoryRepository.search(filter, pageable);
+        return new EmployeeDirectoryPage(mapEmployeeListToDTOs(result.page().getContent()), result.page(),
+                result.active(), result.onLeave());
     }
 
     public EmployeeResponseDTO getById(Long id) {

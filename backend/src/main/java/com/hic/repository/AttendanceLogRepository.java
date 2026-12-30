@@ -44,23 +44,14 @@ public interface AttendanceLogRepository extends JpaRepository<AttendanceLog, Lo
     long countByTenantIdAndCheckInTimeBetween(Long tenantId, LocalDateTime start, LocalDateTime end);
 
     @Query("""
-            select count(distinct attendance.employeeId)
-            from AttendanceLog attendance
-            where attendance.tenantId = :tenantId
-              and attendance.checkInTime >= :start
+            select count(distinct attendance.employeeId) from AttendanceLog attendance
+            where attendance.tenantId = :tenantId and attendance.checkInTime >= :start
               and attendance.checkInTime < :endExclusive
-            """)
-    long countDistinctEmployeesCheckedIn(@Param("tenantId") Long tenantId,
+              and exists (select e.id from Employee e where e.id = attendance.employeeId
+                          and e.tenantId = attendance.tenantId and e.employmentStatus in (ACTIVE, ON_LEAVE)
+            """ + EmployeeRepository.IN_EMPLOYEE_AREA + ")")
+    long countDistinctEmployeesCheckedIn(@Param("tenantId") Long tenantId, @Param("branchId") Long branchId,
                                          @Param("start") LocalDateTime start,
-                                         @Param("endExclusive") LocalDateTime endExclusive);
-
-    @Query("""
-            select count(distinct attendance.employeeId)
-            from AttendanceLog attendance
-            where attendance.checkInTime >= :start
-              and attendance.checkInTime < :endExclusive
-            """)
-    long countDistinctEmployeesCheckedIn(@Param("start") LocalDateTime start,
                                          @Param("endExclusive") LocalDateTime endExclusive);
 
     java.util.Optional<AttendanceLog> findByTenantIdAndEmployeeIdAndCheckInTime(Long tenantId, Long employeeId, LocalDateTime checkInTime);

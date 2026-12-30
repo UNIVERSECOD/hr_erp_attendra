@@ -20,6 +20,7 @@ import com.hic.repository.DepartmentRepository;
 import com.hic.repository.DeviceConfigRepository;
 import com.hic.repository.DoorRepository;
 import com.hic.repository.EmployeeDeviceAccessRepository;
+import com.hic.repository.EmployeeDirectoryRepository;
 import com.hic.repository.EmployeeRepository;
 import com.hic.repository.PositionRepository;
 import com.hic.repository.TenantRepository;
@@ -51,6 +52,7 @@ class EmployeeServiceTest {
 
     @Mock
     private EmployeeRepository employeeRepository;
+    @Mock private EmployeeDirectoryRepository employeeDirectoryRepository;
 
     @Mock
     private DepartmentRepository departmentRepository;
@@ -483,10 +485,9 @@ class EmployeeServiceTest {
     @Test
     void getAll_returnsPaginatedResponse() {
         Page<Employee> page = new PageImpl<>(List.of(testEmployee));
-        when(employeeRepository.findActiveByFilters(
-                isNull(), eq(EmploymentStatus.TERMINATED), eq(""), isNull(), isNull(), isNull(), isNull(),
-                any(Pageable.class)))
-                .thenReturn(page);
+        when(employeeDirectoryRepository.search(
+                eq(new EmployeeDirectoryRepository.Filter(null, null, null, null, null, null, null)), any(Pageable.class)))
+                .thenReturn(new EmployeeDirectoryRepository.Result(page, 18, 3));
         when(departmentRepository.findAllById(anyCollection())).thenReturn(List.of(testDepartment));
         when(positionRepository.findAllById(anyCollection())).thenReturn(Collections.emptyList());
 
@@ -495,6 +496,9 @@ class EmployeeServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getTotalElements()).isEqualTo(1L);
+        var directory = (com.hic.dto.EmployeeDirectoryPage) result;
+        assertThat(directory.getActiveCount()).isEqualTo(18);
+        assertThat(directory.getOnLeaveCount()).isEqualTo(3);
     }
 
     @Test
